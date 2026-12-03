@@ -40,6 +40,14 @@ function isFundCode(code) {
   return /^[0-9]{6}$/.test(String(code || "").trim());
 }
 
+export function isPlaceholderFundName(name, code = "") {
+  const text = String(name || "").trim();
+  const normalizedCode = String(code || "").trim();
+  if (!text) return true;
+  if (normalizedCode && text === normalizedCode) return true;
+  return isFundCode(text);
+}
+
 function toDateRank(value) {
   const text = String(value || "").trim();
   if (!text) return 0;
@@ -529,7 +537,8 @@ async function fetchSingleFundSnapshot(code, { preferredSource = "ESTIMATE", kno
   }
 
   const sourceOrder = getQuoteSourceOrder(isSupportedQuoteSource(preferredSource) ? preferredSource : null, code);
-  const cachedName = String(knownName || "").trim() || null;
+  const rawKnownName = String(knownName || "").trim();
+  const cachedName = !isPlaceholderFundName(rawKnownName, code) ? rawKnownName : null;
   const errors = [];
   let estimatePayload = null;
   let exchange = null;
@@ -546,10 +555,12 @@ async function fetchSingleFundSnapshot(code, { preferredSource = "ESTIMATE", kno
       if (isMirrorEstimatePayload(estimatePayload, nav)) {
         await loadNav();
         if (Number.isFinite(parseFloatSafe(nav?.nav))) {
+          const estName = !isPlaceholderFundName(estimatePayload?.name, code) ? String(estimatePayload.name).trim() : null;
+          const pzName = !isPlaceholderFundName(pingzhong?.name, code) ? String(pingzhong.name).trim() : null;
           const navSnapshot = buildSnapshotFromNav(
             code,
             nav,
-            cachedName || pingzhong?.name || String(estimatePayload?.name || "").trim() || code,
+            cachedName || pzName || estName || code,
           );
           if (navSnapshot) {
             return navSnapshot;
@@ -560,6 +571,17 @@ async function fetchSingleFundSnapshot(code, { preferredSource = "ESTIMATE", kno
       if (estimateSnapshot) {
         if (cachedName) {
           estimateSnapshot.name = cachedName;
+        } else if (isPlaceholderFundName(estimateSnapshot.name, code)) {
+          if (!pingzhong) {
+            try {
+              pingzhong = await fetchPingzhongSnapshot(code);
+            } catch (error) {
+              errors.push(error instanceof Error ? error.message : String(error));
+            }
+          }
+          if (!isPlaceholderFundName(pingzhong?.name, code)) {
+            estimateSnapshot.name = String(pingzhong.name).trim();
+          }
         }
         return estimateSnapshot;
       }

@@ -15,7 +15,7 @@ import {
   setConfigValue,
   upsertDailyNav,
 } from "./lib/storage.js?v=20260730-hkdiv-watch";
-import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=20260730-hkdiv-watch";
+import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=20261203-fundname";
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
 import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
@@ -1239,6 +1239,14 @@ function buildPreferredSources(codes) {
   return selected;
 }
 
+function isValidResolvedFundName(name, code = "") {
+  const text = String(name || "").trim();
+  const normalizedCode = String(code || "").trim();
+  if (!text) return false;
+  if (normalizedCode && text === normalizedCode) return false;
+  return !/^[0-9]{6}$/.test(text);
+}
+
 function buildKnownFundNames(codes) {
   const cache = readFundNameCache();
   const selected = {};
@@ -1246,7 +1254,11 @@ function buildKnownFundNames(codes) {
   codes.forEach((code) => {
     const cachedName = String(cache[code] || "").trim();
     const liveName = String(state.quoteMap.get(code)?.data?.name || "").trim();
-    const name = cachedName || liveName;
+    const name = isValidResolvedFundName(cachedName, code)
+      ? cachedName
+      : isValidResolvedFundName(liveName, code)
+        ? liveName
+        : "";
     if (name) selected[code] = name;
   });
 
@@ -1287,7 +1299,14 @@ function updateFundNameCache(items) {
   items.forEach((item) => {
     if (!item?.ok || !/^[0-9]{6}$/.test(String(item.code || ""))) return;
     const name = String(item?.data?.name || "").trim();
-    if (!name || nextCache[item.code] === name) return;
+    if (!isValidResolvedFundName(name, item.code)) {
+      if (item.code in nextCache && !isValidResolvedFundName(nextCache[item.code], item.code)) {
+        delete nextCache[item.code];
+        changed = true;
+      }
+      return;
+    }
+    if (nextCache[item.code] === name) return;
     nextCache[item.code] = name;
     changed = true;
   });
@@ -3466,6 +3485,7 @@ function saveHoldingFromModal() {
     updateAccountUpdatedAt(account);
   }
 
+  const previousCode = String(target.code || "").trim();
   target.name = draft.name;
   target.code = draft.code;
   target.manualAmount = draft.manualAmount;
@@ -3490,6 +3510,15 @@ function saveHoldingFromModal() {
   schedulePersist();
   scheduleSync();
   closeHoldingModal();
+
+  const savedCode = String(target.code || "").trim();
+  if (/^[0-9]{6}$/.test(savedCode)) {
+    const existingQuote = state.quoteMap.get(savedCode);
+    const hasValidName = existingQuote?.ok && isValidResolvedFundName(existingQuote?.data?.name, savedCode);
+    if (creating || savedCode !== previousCode || !existingQuote || !hasValidName) {
+      void refreshData();
+    }
+  }
 }
 
 function updateTargetInVault(scope, targetKey, targetShare) {
@@ -3786,7 +3815,11 @@ function isQuotePending(code) {
 function buildHoldingMetric(holding) {
   const customName = String(holding.name || "").trim();
   const code = String(holding.code || "").trim();
-  const cachedFundName = code ? String(readFundNameCache()[code] || "").trim() : "";
+  const rawCachedFundName = code ? String(readFundNameCache()[code] || "").trim() : "";
+  const cachedFundName = isValidResolvedFundName(rawCachedFundName, code) ? rawCachedFundName : "";
+  const rawLiveQuoteName = code ? String(state.quoteMap.get(code)?.data?.name || "").trim() : "";
+  const liveQuoteName = isValidResolvedFundName(rawLiveQuoteName, code) ? rawLiveQuoteName : "";
+  const resolvedFundName = customName || liveQuoteName || cachedFundName;
   const manualAmount = Number.isFinite(Number(holding.manualAmount)) ? Number(holding.manualAmount) : null;
   const manualAmountCurrency = normalizeManualAmountCurrency(holding?.manualAmountCurrency);
   const manualPrice = Number.isFinite(Number(holding.manualPrice)) ? Number(holding.manualPrice) : null;
@@ -3796,7 +3829,7 @@ function buildHoldingMetric(holding) {
   const fallbackCurrency = manualAmountCurrency || inferCurrencyCodeFromText(customName) || inferCurrencyCodeFromText(cachedFundName) || "CNY";
   const base = {
     code,
-    name: customName || code || "未命名资产",
+    name: resolvedFundName || code || "未命名资产",
     price: null,
     priceCurrency: null,
     nativeCurrency: fallbackCurrency,
@@ -3832,7 +3865,7 @@ function buildHoldingMetric(holding) {
 
     return {
       ...base,
-      name: customName || code || "手工资产",
+      name: resolvedFundName || code || "手工资产",
       price: null,
       priceCurrency: nativeCurrency,
       nativeCurrency,
@@ -3864,7 +3897,7 @@ function buildHoldingMetric(holding) {
 
     return {
       ...base,
-      name: customName || code || "手动价格持仓",
+      name: resolvedFundName || code || "手动价格持仓",
       price: manualPrice,
       priceCurrency: nativeCurrency,
       nativeCurrency,
@@ -3934,7 +3967,7 @@ function buildHoldingMetric(holding) {
     if (manualMetric) return manualMetric;
     return {
       ...base,
-      name: customName || data.name || code,
+      name: resolvedFundName || code,
       priceCurrency: nativeCurrency,
       nativeCurrency,
       sourceLabel,
@@ -3966,7 +3999,7 @@ function buildHoldingMetric(holding) {
 
   return {
     ...base,
-    name: customName || data.name || code,
+    name: resolvedFundName || code,
     price,
     priceCurrency: nativeCurrency,
     nativeCurrency,

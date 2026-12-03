@@ -3,6 +3,7 @@ import {
   chooseLatestNavSnapshot,
   getQuoteSourceOrder,
   isLikelyExchangeFundCode,
+  isPlaceholderFundName,
   normalizeSinaEstimateResponse,
 } from "./lib/market.js";
 
@@ -63,5 +64,10 @@ assert.equal(
   }),
   null,
 );
+
+assert.equal(isPlaceholderFundName("", "005827"), true);
+assert.equal(isPlaceholderFundName("005827", "005827"), true);
+assert.equal(isPlaceholderFundName("110011", "005827"), true);
+assert.equal(isPlaceholderFundName("易方达蓝筹精选混合", "005827"), false);
 
 console.log("market source order regression: ok");
