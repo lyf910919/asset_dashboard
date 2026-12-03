@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "indexCode": "931643",
   "indexName": "科创创业50",
-  "generatedAt": "2026-12-03T07:18:05+08:00",
+  "generatedAt": "2026-12-03T08:16:59+08:00",
   "constituentVersionDate": "2026-05-11",
   "constituentSourceName": "理杏仁样本列表，基础数据源自中证指数公司",
   "constituentSourceUrl": "https://www.lixinger.com/equity/index/detail/csi/931643/931643/constituents/list",
@@ -35,7 +35,7 @@
       "volumeHands": 8877181.0,
       "amountYuan": 111314068581.0,
       "amountCount": 50,
-      "closeSum": 8402.249999999998,
+      "closeSum": 8402.249999999996,
       "constituentCount": 50
     },
     {
@@ -51,7 +51,7 @@
       "volumeHands": 10096774.0,
       "amountYuan": 138649647275.0,
       "amountCount": 50,
-      "closeSum": 7789.470000000001,
+      "closeSum": 7789.47,
       "constituentCount": 50
     },
     {
@@ -67,7 +67,7 @@
       "volumeHands": 10305959.0,
       "amountYuan": 112475052559.0,
       "amountCount": 50,
-      "closeSum": 7707.39,
+      "closeSum": 7707.390000000001,
       "constituentCount": 50
     },
     {
@@ -75,7 +75,7 @@
       "volumeHands": 12757756.0,
       "amountYuan": 143847959014.0,
       "amountCount": 50,
-      "closeSum": 7424.649999999999,
+      "closeSum": 7424.650000000001,
       "constituentCount": 50
     },
     {
@@ -91,7 +91,7 @@
       "volumeHands": 10189126.0,
       "amountYuan": 115445353150.0,
       "amountCount": 50,
-      "closeSum": 7275.07,
+      "closeSum": 7275.070000000001,
       "constituentCount": 50
     },
     {
@@ -107,7 +107,7 @@
       "volumeHands": 8618936.0,
       "amountYuan": 99887430599.0,
       "amountCount": 50,
-      "closeSum": 7040.640000000002,
+      "closeSum": 7040.640000000001,
       "constituentCount": 50
     },
     {
@@ -123,7 +123,7 @@
       "volumeHands": 10384814.0,
       "amountYuan": 111773649938.0,
       "amountCount": 50,
-      "closeSum": 6930.760000000002,
+      "closeSum": 6930.76,
       "constituentCount": 50
     },
     {
@@ -139,7 +139,7 @@
       "volumeHands": 10957762.0,
       "amountYuan": 119655148230.0,
       "amountCount": 50,
-      "closeSum": 6800.25,
+      "closeSum": 6800.249999999999,
       "constituentCount": 50
     },
     {
@@ -187,7 +187,7 @@
       "volumeHands": 12919382.0,
       "amountYuan": 134353471553.0,
       "amountCount": 50,
-      "closeSum": 6525.999999999999,
+      "closeSum": 6525.999999999998,
       "constituentCount": 50
     },
     {
@@ -195,7 +195,7 @@
       "volumeHands": 11900032.0,
       "amountYuan": 126440906479.0,
       "amountCount": 50,
-      "closeSum": 6201.369999999999,
+      "closeSum": 6201.370000000001,
       "constituentCount": 50
     },
     {
@@ -211,7 +211,7 @@
       "volumeHands": 15495264.0,
       "amountYuan": 145874893230.0,
       "amountCount": 50,
-      "closeSum": 5983.300000000002,
+      "closeSum": 5983.300000000003,
       "constituentCount": 50
     },
     {
@@ -227,7 +227,7 @@
       "volumeHands": 19795577.0,
       "amountYuan": 187237718649.0,
       "amountCount": 50,
-      "closeSum": 6215.080000000003,
+      "closeSum": 6215.080000000002,
       "constituentCount": 50
     },
     {
@@ -251,7 +251,7 @@
       "volumeHands": 13664217.0,
       "amountYuan": 129556941087.0,
       "amountCount": 50,
-      "closeSum": 6100.759999999999,
+      "closeSum": 6100.76,
       "constituentCount": 50
     },
     {
@@ -267,7 +267,7 @@
       "volumeHands": 13623413.0,
       "amountYuan": 154337201240.0,
       "amountCount": 50,
-      "closeSum": 6383.089999999999,
+      "closeSum": 6383.089999999998,
       "constituentCount": 50
     },
     {
@@ -275,7 +275,7 @@
       "volumeHands": 16237049.0,
       "amountYuan": 185829432005.0,
       "amountCount": 50,
-      "closeSum": 6381.460000000002,
+      "closeSum": 6381.460000000003,
       "constituentCount": 50
     },
     {
@@ -299,7 +299,7 @@
       "volumeHands": 13510540.0,
       "amountYuan": 133270070487.0,
       "amountCount": 50,
-      "closeSum": 5895.679999999999,
+      "closeSum": 5895.68,
       "constituentCount": 50
     },
     {
@@ -323,7 +323,7 @@
       "volumeHands": 13170206.0,
       "amountYuan": 124311453968.0,
       "amountCount": 50,
-      "closeSum": 5908.94,
+      "closeSum": 5908.9400000000005,
       "constituentCount": 50
     },
     {
@@ -355,7 +355,7 @@
       "volumeHands": 12016440.0,
       "amountYuan": 124009436631.0,
       "amountCount": 50,
-      "closeSum": 5824.270000000001,
+      "closeSum": 5824.27,
       "constituentCount": 50
     },
     {
@@ -363,7 +363,7 @@
       "volumeHands": 20040644.0,
       "amountYuan": 214738666882.0,
       "amountCount": 50,
-      "closeSum": 6639.669999999999,
+      "closeSum": 6639.669999999998,
       "constituentCount": 50
     },
     {
