@@ -1,11 +1,11 @@
-const ASSET_VERSION = "20261118-quote-mode";
+const ASSET_VERSION = "20261203-basis";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",
   "./index.html",
-  `./styles.css?v=${ASSET_VERSION}`,
-  "./workspace.css?v=20261118-dashboard-r2",
-  `./app.js?v=${ASSET_VERSION}`,
+  `./styles.css?v=20261118-quote-mode`,
+  "./workspace.css?v=20261203-basis",
+  `./app.js?v=20261118-quote-mode`,
   "./lib/storage.js?v=20260730-hkdiv-watch",
   "./lib/market.js?v=20260730-hkdiv-watch",
   "./lib/gist.js?v=20260730-hkdiv-watch",
@@ -14,17 +14,22 @@ const ASSET_LIST = [
   "./navigation.svg",
   "./manifest.webmanifest?v=20261118-dashboard-r2",
   "./trend/index.html",
+  "./basis/index.html",
   "./pension/index.html",
   "./trend/manifest.json",
   "./trend/data/generated/index-volume-931643.json",
   "./trend/data/generated/index-volume-931643.js",
+  "./basis/data/generated/basis-ic.json",
+  "./basis/data/generated/basis-im.json",
 ];
 function isNetworkFirstPath(pathname) {
   return (
     pathname.endsWith("/") ||
     pathname.endsWith("/index.html") ||
     pathname.endsWith("/styles.css") ||
+    pathname.endsWith("/workspace.css") ||
     pathname.endsWith(".js") ||
+    pathname.endsWith(".json") ||
     pathname.endsWith("/manifest.webmanifest")
   );
 }
@@ -71,6 +76,9 @@ self.addEventListener("fetch", (event) => {
           if (cached) return cached;
           if (url.pathname.endsWith("/trend/")) {
             return caches.match("./trend/index.html");
+          }
+          if (url.pathname.endsWith("/basis/")) {
+            return caches.match("./basis/index.html");
           }
           if (url.pathname.endsWith("/pension/")) {
             return caches.match("./pension/index.html");

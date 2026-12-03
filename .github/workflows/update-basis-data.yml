@@ -1,0 +1,62 @@
+name: Update index futures basis data
+
+on:
+  workflow_dispatch:
+  schedule:
+    # GitHub cron uses UTC. Maps to China trading days post-close:
+    - cron: "35 7 * * 1-5" # 15:35 CST
+    - cron: "30 8 * * 1-5" # 16:30 CST (official CFFEX daily CSV settled)
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: basis-data-pages
+  cancel-in-progress: true
+
+jobs:
+  update-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Update IC and IM basis data
+        working-directory: v2/basis
+        run: python scripts/build_basis_data.py --allow-stale-on-failure
+
+      - name: Commit generated basis data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add v2/basis/data/generated/basis-ic.json v2/basis/data/generated/basis-ic.js
+          git add v2/basis/data/generated/basis-im.json v2/basis/data/generated/basis-im.js
+          git diff --cached --quiet || git commit -m "Update IC/IM basis data"
+          git push
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Add .nojekyll marker
+        run: touch v2/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./v2
+          include-hidden-files: true
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

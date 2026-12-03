@@ -1,0 +1,2048 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>期指贴水观察 · 资产看板</title>
+    <meta name="theme-color" content="#f3f5f4" />
+    <link rel="manifest" href="../manifest.webmanifest?v=20261203-basis" />
+    <link rel="stylesheet" href="../workspace.css?v=20261203-basis" />
+    <style>
+      .basis-page {
+        --card: #ffffff;
+        --soft: #f6f9f7;
+        --line: var(--workspace-line);
+        --ink: var(--workspace-ink);
+        --muted: var(--workspace-muted);
+        --accent: var(--workspace-accent);
+        --accent-soft: var(--workspace-tint);
+        --deep: #173d33;
+        --red: #c93b2b;
+        --red-soft: #fdecea;
+        --amber: #b4690e;
+        --amber-soft: #fef4e2;
+        --green: #147a55;
+        --green-soft: #e6f5ee;
+        --blue: #2166ac;
+        --blue-soft: #e8f1fb;
+      }
+
+      .basis-page * {
+        box-sizing: border-box;
+      }
+
+      .basis-page button,
+      .basis-page select {
+        font: inherit;
+      }
+
+      .basis-page .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .basis-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid var(--line);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #9aaea7;
+        flex: none;
+      }
+
+      .status-dot.is-live {
+        background: #16a34a;
+        box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+      }
+
+      .status-dot.is-close {
+        background: #2563eb;
+      }
+
+      .status-dot.is-loading {
+        background: #d97706;
+      }
+
+      .status-dot.is-err {
+        background: #dc2626;
+      }
+
+      .btn-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 40px;
+        padding: 0 13px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 650;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .btn-action:hover {
+        background: var(--soft);
+        border-color: #bfd0c9;
+      }
+
+      .btn-action.is-spinning svg {
+        animation: basis-spin 0.8s linear infinite;
+      }
+
+      @keyframes basis-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      /* 品种切换条 */
+      .symbol-tabs {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .symbol-tab-group {
+        display: flex;
+        gap: 4px;
+      }
+
+      .symbol-tab {
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .symbol-tab.is-active {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+      }
+
+      .default-slot-picker {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding-bottom: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .default-slot-picker select {
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 7px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+
+      /* 顶部重点卡片 */
+      .hero-strip {
+        margin-top: 16px;
+        padding: 20px 22px;
+        border-radius: 10px;
+        background: var(--deep);
+        color: #fff;
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        gap: 18px 24px;
+        align-items: center;
+      }
+
+      .hero-kicker {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 13px;
+        color: #c4ded3;
+      }
+
+      .hero-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        background: rgba(255, 255, 255, 0.14);
+        color: #e6f6ef;
+      }
+
+      .hero-badge.is-deep {
+        background: rgba(255, 172, 166, 0.22);
+        color: #ffd0cc;
+      }
+
+      .hero-badge.is-shallow {
+        background: rgba(166, 226, 200, 0.22);
+        color: #b7f0d7;
+      }
+
+      .hero-main-row {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+
+      .hero-value {
+        font-size: 40px;
+        font-weight: 800;
+        line-height: 1.1;
+        letter-spacing: -0.5px;
+      }
+
+      .hero-sub-metric {
+        font-size: 14px;
+        color: #d6ebe2;
+      }
+
+      .hero-meta-line {
+        margin-top: 10px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        font-size: 12px;
+        color: #b6d4c8;
+      }
+
+      .hero-right {
+        border-left: 1px solid rgba(255, 255, 255, 0.18);
+        padding-left: 20px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .pct-bar-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-size: 12px;
+        color: #c4ded3;
+      }
+
+      .pct-bar-head strong {
+        font-size: 18px;
+        color: #fff;
+      }
+
+      .pct-track {
+        position: relative;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+        overflow: visible;
+      }
+
+      .pct-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #6ee7b7, #fbbf24, #f87171);
+      }
+
+      .pct-marker {
+        position: absolute;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #fff;
+        border: 2.5px solid var(--deep);
+        transform: translate(-50%, -50%);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      }
+
+      .pct-mini-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .pct-mini-item {
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 7px;
+        padding: 7px 9px;
+      }
+
+      .pct-mini-item span {
+        display: block;
+        font-size: 11px;
+        color: #b6d4c8;
+      }
+
+      .pct-mini-item strong {
+        display: block;
+        margin-top: 2px;
+        font-size: 14px;
+        color: #fff;
+      }
+
+      /* 提示条（交割提醒 / 分红季提醒） */
+      .notice-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .notice-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--amber-soft);
+        color: var(--amber);
+        border: 1px solid #f4ddb0;
+      }
+
+      .notice-chip.is-info {
+        background: var(--blue-soft);
+        color: var(--blue);
+        border-color: #c8def5;
+      }
+
+      /* 通用卡片容器 */
+      .card {
+        margin-top: 16px;
+        padding: 16px 18px;
+        border-radius: 10px;
+        background: var(--card);
+        border: 1px solid var(--line);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 750;
+      }
+
+      .card-sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      /* 4合约一览表 */
+      .contracts-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .contract-card {
+        position: relative;
+        padding: 12px 13px;
+        border-radius: 8px;
+        border: 1.5px solid var(--line);
+        background: var(--soft);
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .contract-card:hover {
+        border-color: #9ab9ae;
+        background: #fff;
+      }
+
+      .contract-card.is-selected {
+        border-color: var(--accent);
+        background: #fff;
+        box-shadow: 0 2px 10px rgba(23, 98, 82, 0.1);
+      }
+
+      .contract-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .contract-slot {
+        font-size: 13px;
+        font-weight: 750;
+        color: var(--ink);
+      }
+
+      .contract-code {
+        font-size: 11px;
+        font-weight: 650;
+        color: var(--muted);
+        background: #fff;
+        border: 1px solid var(--line);
+        padding: 1px 6px;
+        border-radius: 4px;
+      }
+
+      .contract-ann {
+        margin-top: 8px;
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--ink);
+      }
+
+      .contract-ann.is-discount {
+        color: var(--red);
+      }
+
+      .contract-ann.is-premium {
+        color: var(--green);
+      }
+
+      .contract-details {
+        margin-top: 6px;
+        display: grid;
+        gap: 3px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .contract-details-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .contract-default-tag {
+        display: inline-block;
+        margin-top: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--accent);
+        background: var(--accent-soft);
+        padding: 2px 7px;
+        border-radius: 999px;
+      }
+
+      /* 图表控制区 */
+      .chart-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .pill-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 3px;
+        border-radius: 8px;
+        background: var(--soft);
+        border: 1px solid var(--line);
+      }
+
+      .pill-btn {
+        min-height: 32px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 650;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .pill-btn.is-active {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .toggle-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .toggle-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .toggle-label input {
+        accent-color: var(--accent);
+        width: 15px;
+        height: 15px;
+        margin: 0;
+      }
+
+      /* 图表顶部读数条（防遮挡，滑动实时刷新） */
+      .chart-readout {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 14px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--soft);
+        border: 1px solid var(--line);
+        margin-bottom: 10px;
+        font-size: 12px;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .readout-date {
+        font-weight: 750;
+        color: var(--ink);
+        font-size: 13px;
+      }
+
+      .readout-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        align-items: baseline;
+      }
+
+      .readout-item {
+        color: var(--muted);
+      }
+
+      .readout-item strong {
+        color: var(--ink);
+        font-size: 13px;
+        margin-left: 3px;
+      }
+
+      .readout-item strong.is-discount {
+        color: var(--red);
+      }
+
+      .readout-item strong.is-premium {
+        color: var(--green);
+      }
+
+      .readout-reset {
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--accent);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* 核心图表舞台：严格禁用选中和拖拽高亮 */
+      .chart-stage {
+        position: relative;
+        width: 100%;
+        height: 340px;
+        user-select: none;
+        -webkit-user-select: none;
+        -moz-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: pan-y;
+        cursor: crosshair;
+      }
+
+      .chart-stage svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        user-select: none;
+        -webkit-user-select: none;
+        pointer-events: none;
+      }
+
+      .chart-hint {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      /* 统计摘要网格 */
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .stat-box {
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--soft);
+        border: 1px solid var(--line);
+      }
+
+      .stat-box span {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .stat-box strong {
+        display: block;
+        margin-top: 4px;
+        font-size: 16px;
+        color: var(--ink);
+      }
+
+      .compare-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .compare-card {
+        padding: 16px 18px;
+        border-radius: 10px;
+        background: #fff;
+        border: 1px solid var(--line);
+      }
+
+      .compare-card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+
+      .compare-card-value {
+        font-size: 28px;
+        font-weight: 800;
+        color: var(--red);
+      }
+
+      .empty-state {
+        padding: 40px 16px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      @media (max-width: 900px) {
+        .hero-strip {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 16px;
+        }
+        .hero-right {
+          border-left: 0;
+          border-top: 1px solid rgba(255, 255, 255, 0.18);
+          padding-left: 0;
+          padding-top: 14px;
+        }
+        .hero-value {
+          font-size: 32px;
+        }
+        .contracts-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .stats-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .compare-summary-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .chart-stage {
+          height: 280px;
+        }
+        .card {
+          padding: 14px;
+        }
+      }
+
+      @media (max-width: 480px) {
+        .stats-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .symbol-tab {
+          padding: 0 10px;
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body class="workspace basis-page">
+    <nav class="app-nav" aria-label="主导航">
+      <div class="app-brand"><img src="../icon.svg" alt="" width="28" height="28" />资产看板</div>
+      <a href="../"><svg aria-hidden="true"><use href="../navigation.svg#portfolio"></use></svg>资产统计</a>
+      <a href="../trend/"><svg aria-hidden="true"><use href="../navigation.svg#trend"></use></svg>趋势交易</a>
+      <a href="./" aria-current="page"><svg aria-hidden="true"><use href="../navigation.svg#basis"></use></svg>期指贴水</a>
+      <a href="../pension/"><svg aria-hidden="true"><use href="../navigation.svg#pension"></use></svg>养老金</a>
+    </nav>
+
+    <main>
+      <div class="workspace-heading">
+        <h1>期指贴水观察</h1>
+        <div class="basis-header-actions">
+          <span class="status-pill" id="quote-status-pill">
+            <span class="status-dot is-loading" id="quote-status-dot"></span>
+            <span id="quote-status-text">加载历史数据...</span>
+          </span>
+          <button type="button" class="btn-action" id="refresh-live-btn" title="刷新盘中实时贴水">
+            <svg aria-hidden="true"><use href="../navigation.svg#refresh"></use></svg>
+            <span>实时刷新</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="symbol-tabs">
+        <div class="symbol-tab-group" role="tablist" aria-label="品种选择">
+          <button type="button" class="symbol-tab is-active" data-mode="IC" role="tab" aria-selected="true">中证500 (IC)</button>
+          <button type="button" class="symbol-tab" data-mode="IM" role="tab" aria-selected="false">中证1000 (IM)</button>
+          <button type="button" class="symbol-tab" data-mode="COMPARE" role="tab" aria-selected="false">IC vs IM 对比</button>
+        </div>
+        <div class="default-slot-picker" id="default-slot-wrap">
+          <label for="default-slot-select">默认重点合约</label>
+          <select id="default-slot-select" aria-label="默认重点展示合约">
+            <option value="near">当月合约</option>
+            <option value="next">下月合约</option>
+            <option value="q1">当季合约</option>
+            <option value="q2">下季合约</option>
+            <option value="weighted">持仓加权均值</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 单品种重点卡片 -->
+      <section id="single-hero-section">
+        <div class="hero-strip" id="hero-strip">
+          <div>
+            <div class="hero-kicker">
+              <span id="hero-title">中证500 (IC) · 当季合约年化贴水率</span>
+              <span class="hero-badge" id="hero-state-badge">--</span>
+            </div>
+            <div class="hero-main-row">
+              <span class="hero-value num" id="hero-ann-value">--</span>
+              <span class="hero-sub-metric num" id="hero-abs-value">绝对贴水 -- · 基差 --</span>
+            </div>
+            <div class="hero-meta-line num" id="hero-meta-line">
+              <span>合约 --</span>
+              <span>现货 --</span>
+              <span>期货 --</span>
+              <span>剩余 -- 天</span>
+            </div>
+          </div>
+
+          <div class="hero-right">
+            <div class="pct-bar-head">
+              <span id="hero-pct-label">全历史贴水分位</span>
+              <strong class="num" id="hero-pct-value">--</strong>
+            </div>
+            <div class="pct-track" aria-hidden="true">
+              <div class="pct-fill" style="width: 100%"></div>
+              <div class="pct-marker" id="hero-pct-marker" style="left: 50%"></div>
+            </div>
+            <div class="pct-mini-grid num">
+              <div class="pct-mini-item">
+                <span>近1年分位</span>
+                <strong id="hero-pct-1y">--</strong>
+              </div>
+              <div class="pct-mini-item">
+                <span>近3年分位</span>
+                <strong id="hero-pct-3y">--</strong>
+              </div>
+              <div class="pct-mini-item">
+                <span id="hero-pct-all-label">近10年分位</span>
+                <strong id="hero-pct-all">--</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice-row" id="notice-row"></div>
+      </section>
+
+      <!-- 双品种对比摘要 -->
+      <section id="compare-hero-section" style="display: none">
+        <div class="compare-summary-grid" id="compare-summary-grid"></div>
+      </section>
+
+      <!-- 4个在市合约卡片（单品种视图显示） -->
+      <section class="card" id="contracts-section">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">在市合约贴水一览</h2>
+            <span class="card-sub">点击任意合约可立即切换上方重点指标与下方历史曲线；在右上角可修改永久默认展示合约</span>
+          </div>
+          <span class="card-sub num" id="contracts-stamp">--</span>
+        </div>
+        <div class="contracts-grid" id="contracts-grid"></div>
+      </section>
+
+      <!-- 历史变动曲线 -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title" id="chart-section-title">历史贴水率走势</h2>
+            <span class="card-sub" id="chart-section-sub">鼠标悬停或手指在曲线上左右滑动查看任意交易日明细</span>
+          </div>
+          <div class="pill-group" id="range-group" role="group" aria-label="时间范围">
+            <button type="button" class="pill-btn" data-range="3m">近3月</button>
+            <button type="button" class="pill-btn" data-range="1y">近1年</button>
+            <button type="button" class="pill-btn is-active" data-range="3y">近3年</button>
+            <button type="button" class="pill-btn" data-range="5y">近5年</button>
+            <button type="button" class="pill-btn" data-range="all">全部(10年)</button>
+          </div>
+        </div>
+
+        <div class="chart-controls">
+          <div class="pill-group" id="slot-group" role="group" aria-label="合约期限">
+            <button type="button" class="pill-btn" data-slot="near">当月</button>
+            <button type="button" class="pill-btn" data-slot="next">下月</button>
+            <button type="button" class="pill-btn is-active" data-slot="q1">当季</button>
+            <button type="button" class="pill-btn" data-slot="q2">下季</button>
+            <button type="button" class="pill-btn" data-slot="weighted">持仓加权</button>
+          </div>
+
+          <div class="pill-group" id="metric-group" role="group" aria-label="展示指标">
+            <button type="button" class="pill-btn is-active" data-metric="ann">年化贴水率</button>
+            <button type="button" class="pill-btn" data-metric="disc">绝对贴水率</button>
+            <button type="button" class="pill-btn" data-metric="basis">基差点数</button>
+            <button type="button" class="pill-btn" data-metric="spreadQ">跨期年化(下季-当季)</button>
+          </div>
+
+          <div class="toggle-group" id="chart-toggles">
+            <label class="toggle-label">
+              <input type="checkbox" id="toggle-percentiles" checked />
+              <span>分位参考线</span>
+            </label>
+            <label class="toggle-label" id="toggle-spot-wrap">
+              <input type="checkbox" id="toggle-spot" />
+              <span>叠加现货指数</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="chart-readout" id="chart-readout">
+          <span class="readout-date num" id="readout-date">--</span>
+          <div class="readout-items num" id="readout-items"></div>
+          <button type="button" class="readout-reset" id="readout-reset-btn" style="display: none">回到最新</button>
+        </div>
+
+        <div class="chart-stage" id="chart-stage" aria-label="历史贴水率交互曲线"></div>
+
+        <div class="chart-hint">
+          <span>正值 = 期货贴水（期货低于现货），负值 = 期货升水。年化贴水率 = (现货 - 期货) / 现货 × 365 / 剩余日历天数。</span>
+          <span id="chart-count-hint" class="num">--</span>
+        </div>
+      </section>
+
+      <!-- 区间统计摘要 -->
+      <section class="card" id="stats-section">
+        <div class="card-head">
+          <h2 class="card-title">当前窗口统计分布</h2>
+          <span class="card-sub" id="stats-window-label">--</span>
+        </div>
+        <div class="stats-grid num" id="stats-grid"></div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const STORAGE_KEY = "qdii_basis_watch_prefs_v1";
+        const SLOT_LABELS = {
+          near: "当月",
+          next: "下月",
+          q1: "当季",
+          q2: "下季",
+          weighted: "持仓加权",
+        };
+        const METRIC_LABELS = {
+          ann: "年化贴水率",
+          disc: "绝对贴水率",
+          basis: "基差点数",
+          spreadQ: "跨期年化(下季-当季)",
+        };
+
+        const DEFAULT_PREFS = {
+          mode: "IC",
+          defaultSlots: { IC: "q1", IM: "q1" },
+          range: "3y",
+          metric: "ann",
+          showPercentiles: true,
+          showSpot: false,
+        };
+
+        function loadPrefs() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return structuredClone(DEFAULT_PREFS);
+            const parsed = JSON.parse(raw);
+            return {
+              ...DEFAULT_PREFS,
+              ...parsed,
+              defaultSlots: {
+                ...DEFAULT_PREFS.defaultSlots,
+                ...(parsed.defaultSlots || {}),
+              },
+            };
+          } catch {
+            return structuredClone(DEFAULT_PREFS);
+          }
+        }
+
+        function savePrefs() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.prefs));
+          } catch {}
+        }
+
+        const state = {
+          prefs: loadPrefs(),
+          activeSlot: "q1",
+          data: { IC: null, IM: null },
+          live: { IC: null, IM: null },
+          liveMeta: { status: "loading", text: "加载历史数据...", updatedAt: null },
+          hoverIndex: null,
+          lockedIndex: null,
+          chartPoints: [],
+          chartGeo: null,
+          isPointerDragging: false,
+          pointerStartX: 0,
+          pointerStartY: 0,
+        };
+
+        // 初始化当前展示合约为用户保存的默认重点合约
+        state.activeSlot =
+          state.prefs.mode === "IM"
+            ? state.prefs.defaultSlots.IM || "q1"
+            : state.prefs.defaultSlots.IC || "q1";
+
+        const $ = (id) => document.getElementById(id);
+
+        function fmtPct(v, digits = 2, signed = false) {
+          if (v === null || v === undefined || !Number.isFinite(v)) return "--";
+          const sign = signed && v > 0 ? "+" : "";
+          return `${sign}${v.toFixed(digits)}%`;
+        }
+
+        function fmtNum(v, digits = 2, signed = false) {
+          if (v === null || v === undefined || !Number.isFinite(v)) return "--";
+          const sign = signed && v > 0 ? "+" : "";
+          return `${sign}${v.toFixed(digits)}`;
+        }
+
+        function fmtInt(v) {
+          if (v === null || v === undefined || !Number.isFinite(v)) return "--";
+          return Math.round(v).toLocaleString("zh-CN");
+        }
+
+        function setStatus(kind, text) {
+          state.liveMeta.status = kind;
+          state.liveMeta.text = text;
+          const dot = $("quote-status-dot");
+          dot.className = "status-dot";
+          if (kind === "live") dot.classList.add("is-live");
+          else if (kind === "close") dot.classList.add("is-close");
+          else if (kind === "loading") dot.classList.add("is-loading");
+          else if (kind === "err") dot.classList.add("is-err");
+          $("quote-status-text").textContent = text;
+        }
+
+        function contractExpiryDate(contract) {
+          const m = String(contract || "").match(/^[A-Z]{2}(\d{2})(\d{2})$/i);
+          if (!m) return null;
+          const year = 2000 + Number(m[1]);
+          const month = Number(m[2]); // 1-12
+          const first = new Date(year, month - 1, 1);
+          const offset = (5 - first.getDay() + 7) % 7; // Friday == 5
+          return new Date(year, month - 1, 1 + offset + 14);
+        }
+
+        function formatYmd(d) {
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          return `${y}-${m}-${day}`;
+        }
+
+        function todayCstDate() {
+          const now = new Date();
+          const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+          return new Date(utcMs + 8 * 3600000);
+        }
+
+        function calcPercentile(values, target) {
+          const valid = values.filter((v) => Number.isFinite(v));
+          if (!valid.length || !Number.isFinite(target)) return null;
+          let count = 0;
+          for (const v of valid) {
+            if (v <= target) count += 1;
+          }
+          return (count / valid.length) * 100;
+        }
+
+        function quantile(sorted, q) {
+          if (!sorted.length) return null;
+          const pos = (sorted.length - 1) * q;
+          const base = Math.floor(pos);
+          const rest = pos - base;
+          if (sorted[base + 1] !== undefined) {
+            return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
+          }
+          return sorted[base];
+        }
+
+        function discountStateTag(ann, pct) {
+          if (!Number.isFinite(ann)) return { label: "无数据", cls: "" };
+          if (ann < 0) return { label: "期货升水", cls: "is-shallow" };
+          if (pct !== null && pct >= 80) return { label: "极深贴水", cls: "is-deep" };
+          if (pct !== null && pct >= 60) return { label: "较深贴水", cls: "is-deep" };
+          if (pct !== null && pct <= 25) return { label: "较浅贴水", cls: "is-shallow" };
+          return { label: "中性贴水", cls: "" };
+        }
+
+        function extractSeriesValue(rec, slot, metric) {
+          if (!rec) return null;
+          if (metric === "spreadQ") {
+            return typeof rec.sq === "number" ? rec.sq : null;
+          }
+          if (slot === "weighted") {
+            if (metric === "ann") return typeof rec.w === "number" ? rec.w : null;
+            // 绝对贴水率/基差按持仓量加权估算
+            let num = 0;
+            let den = 0;
+            for (const k of ["near", "next", "q1", "q2"]) {
+              const row = rec.c && rec.c[k];
+              if (!row) continue;
+              const oi = row[5] || 0;
+              if (oi <= 0) continue;
+              const val = metric === "disc" ? row[3] : row[1] - rec.s;
+              num += val * oi;
+              den += oi;
+            }
+            return den > 0 ? num / den : null;
+          }
+          const row = rec.c && rec.c[slot];
+          if (!row) return null;
+          if (metric === "ann") return row[4];
+          if (metric === "disc") return row[3];
+          if (metric === "basis") return row[1] - rec.s;
+          return null;
+        }
+
+        function getCombinedSeries(symbol) {
+          const dataset = state.data[symbol];
+          if (!dataset || !dataset.series) return [];
+          const base = dataset.series;
+          const live = state.live[symbol];
+          if (!live || !live.record) return base;
+          const last = base[base.length - 1];
+          if (last && last.d === live.record.d) {
+            return [...base.slice(0, -1), live.record];
+          }
+          if (!last || live.record.d > last.d) {
+            return [...base, live.record];
+          }
+          return base;
+        }
+
+        function filterByRange(series, range) {
+          if (!series.length || range === "all") return series;
+          const lastDate = new Date(series[series.length - 1].d + "T00:00:00");
+          const start = new Date(lastDate);
+          if (range === "3m") start.setMonth(start.getMonth() - 3);
+          else if (range === "1y") start.setFullYear(start.getFullYear() - 1);
+          else if (range === "3y") start.setFullYear(start.getFullYear() - 3);
+          else if (range === "5y") start.setFullYear(start.getFullYear() - 5);
+          const cutoff = formatYmd(start);
+          return series.filter((item) => item.d >= cutoff);
+        }
+
+        function getActiveContracts(symbol) {
+          const live = state.live[symbol];
+          if (live && live.contracts && live.contracts.length) {
+            return {
+              isLive: true,
+              date: live.date,
+              time: live.time,
+              spot: live.spot,
+              weightedAnn: live.weightedAnn,
+              contracts: live.contracts,
+            };
+          }
+          const dataset = state.data[symbol];
+          if (!dataset) return null;
+          return {
+            isLive: false,
+            date: dataset.latestDate,
+            time: "收盘",
+            spot: dataset.latestSpot,
+            weightedAnn: dataset.latestWeightedAnn,
+            contracts: dataset.latestContracts || [],
+          };
+        }
+
+        // JSONP 工具：用于前端盘中直连东方财富实时行情
+        function loadJsonp(url, cbParam = "cb", timeoutMs = 7000) {
+          return new Promise((resolve, reject) => {
+            const cbName = `_basis_cb_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+            const script = document.createElement("script");
+            const timer = setTimeout(() => {
+              cleanup();
+              reject(new Error("实时行情请求超时"));
+            }, timeoutMs);
+
+            function cleanup() {
+              clearTimeout(timer);
+              try {
+                delete window[cbName];
+              } catch {
+                window[cbName] = undefined;
+              }
+              script.remove();
+            }
+
+            window[cbName] = (payload) => {
+              cleanup();
+              resolve(payload);
+            };
+            script.onerror = () => {
+              cleanup();
+              reject(new Error("实时行情加载失败"));
+            };
+            const sep = url.includes("?") ? "&" : "?";
+            script.src = `${url}${sep}${cbParam}=${cbName}`;
+            document.head.appendChild(script);
+          });
+        }
+
+        async function fetchLiveQuotes() {
+          const icData = state.data.IC;
+          const imData = state.data.IM;
+          if (!icData && !imData) return;
+
+          const btn = $("refresh-live-btn");
+          btn.classList.add("is-spinning");
+          setStatus("loading", "刷新实时行情...");
+
+          try {
+            // 收集当前在市合约代码（从静态最新数据推导）
+            const secids = ["1.000905", "1.000852"];
+            const icContracts = (icData?.latestContracts || []).map((c) => c.contract);
+            const imContracts = (imData?.latestContracts || []).map((c) => c.contract);
+            for (const c of [...icContracts, ...imContracts]) {
+              secids.push(`220.${c}`);
+            }
+
+            const url =
+              "https://push2.eastmoney.com/api/qt/ulist.np/get" +
+              `?fltt=2&invt=2&fields=f12,f14,f2,f3,f4,f5,f18,f133&secids=${encodeURIComponent(secids.join(","))}`;
+            const payload = await loadJsonp(url, "cb", 7000);
+            const rows = payload?.data?.diff || [];
+            const quoteMap = new Map();
+            for (const r of rows) {
+              if (!r || !r.f12) continue;
+              const price = Number(r.f2);
+              const prev = Number(r.f18);
+              const validPrice = Number.isFinite(price) && price > 0 ? price : Number.isFinite(prev) && prev > 0 ? prev : null;
+              if (validPrice !== null) {
+                quoteMap.set(String(r.f12).toUpperCase(), {
+                  price: validPrice,
+                  volume: Number.isFinite(Number(r.f5)) ? Number(r.f5) : 0,
+                  openInterest: Number.isFinite(Number(r.f133)) ? Number(r.f133) : 0,
+                  isLivePrice: Number.isFinite(price) && price > 0,
+                });
+              }
+            }
+
+            const nowCst = todayCstDate();
+            const todayStr = formatYmd(nowCst);
+            const hhmm = `${String(nowCst.getHours()).padStart(2, "0")}:${String(nowCst.getMinutes()).padStart(2, "0")}`;
+            let anyUpdated = false;
+
+            for (const sym of ["IC", "IM"]) {
+              const ds = state.data[sym];
+              if (!ds) continue;
+              const spotQ = quoteMap.get(ds.indexCode);
+              if (!spotQ) continue;
+
+              const contracts = [];
+              const cMap = {};
+              let wNum = 0;
+              let wDen = 0;
+
+              for (const baseC of ds.latestContracts || []) {
+                const fq = quoteMap.get(baseC.contract.toUpperCase());
+                if (!fq) continue;
+                const expDate = contractExpiryDate(baseC.contract);
+                const todayMidnight = new Date(nowCst.getFullYear(), nowCst.getMonth(), nowCst.getDate());
+                const daysLeft = expDate ? Math.max(1, Math.round((expDate - todayMidnight) / 86400000)) : baseC.daysLeft;
+                const spot = spotQ.price;
+                const close = fq.price;
+                const basis = Number((close - spot).toFixed(2));
+                const discountPct = ((spot - close) / spot) * 100;
+                const annDiscountPct = discountPct * (365 / daysLeft);
+                const oi = fq.openInterest > 0 ? fq.openInterest : baseC.openInterest || 0;
+
+                contracts.push({
+                  ...baseC,
+                  daysLeft,
+                  close: Number(close.toFixed(2)),
+                  spot: Number(spot.toFixed(2)),
+                  basis,
+                  discountPct: Number(discountPct.toFixed(3)),
+                  annDiscountPct: Number(annDiscountPct.toFixed(2)),
+                  volume: fq.volume || baseC.volume || 0,
+                  openInterest: oi,
+                });
+                cMap[baseC.slot] = [
+                  baseC.contract,
+                  Number(close.toFixed(2)),
+                  daysLeft,
+                  Number(discountPct.toFixed(3)),
+                  Number(annDiscountPct.toFixed(2)),
+                  oi,
+                ];
+                if (daysLeft > 3 && oi > 0) {
+                  wNum += annDiscountPct * oi;
+                  wDen += oi;
+                }
+              }
+
+              if (contracts.length) {
+                const weightedAnn = wDen > 0 ? Number((wNum / wDen).toFixed(2)) : null;
+                let spreadQ = null;
+                if (cMap.q1 && cMap.q2) {
+                  const diffDays = cMap.q2[2] - cMap.q1[2];
+                  if (cMap.q1[1] > 0 && diffDays > 0) {
+                    spreadQ = Number((((cMap.q1[1] - cMap.q2[1]) / cMap.q1[1]) * 100 * (365 / diffDays)).toFixed(2));
+                  }
+                }
+                // 仅当今天是工作日且行情有效时拼到序列中
+                const recordDate = nowCst.getDay() === 0 || nowCst.getDay() === 6 ? ds.latestDate : todayStr;
+                state.live[sym] = {
+                  date: recordDate,
+                  time: hhmm,
+                  spot: Number(spotQ.price.toFixed(2)),
+                  weightedAnn,
+                  contracts,
+                  record: {
+                    d: recordDate,
+                    s: Number(spotQ.price.toFixed(2)),
+                    c: cMap,
+                    w: weightedAnn,
+                    sq: spreadQ,
+                  },
+                };
+                anyUpdated = true;
+              }
+            }
+
+            if (anyUpdated) {
+              setStatus("live", `实时行情 · ${hhmm}`);
+              renderAll();
+            } else {
+              const latestD = state.data.IC?.latestDate || state.data.IM?.latestDate || "--";
+              setStatus("close", `最新收盘 · ${latestD}`);
+            }
+          } catch (err) {
+            const latestD = state.data.IC?.latestDate || state.data.IM?.latestDate || "--";
+            setStatus("close", `收盘数据 · ${latestD}`);
+          } finally {
+            btn.classList.remove("is-spinning");
+          }
+        }
+
+        async function loadStaticSymbol(symbol) {
+          const lower = symbol.toLowerCase();
+          try {
+            const res = await fetch(`./data/generated/basis-${lower}.json?t=${Math.floor(Date.now() / 60000)}`);
+            if (res.ok) {
+              return await res.json();
+            }
+          } catch {}
+          // file:// 兜底：尝试读取全局 JS
+          const globalKey = `__BASIS_DATA_${symbol}__`;
+          if (window[globalKey]) return window[globalKey];
+          return null;
+        }
+
+        function syncControlStates() {
+          const mode = state.prefs.mode;
+          document.querySelectorAll(".symbol-tab").forEach((btn) => {
+            const active = btn.dataset.mode === mode;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-selected", active ? "true" : "false");
+          });
+
+          const isCompare = mode === "COMPARE";
+          $("default-slot-wrap").style.display = isCompare ? "none" : "inline-flex";
+          $("single-hero-section").style.display = isCompare ? "none" : "block";
+          $("contracts-section").style.display = isCompare ? "none" : "block";
+          $("compare-hero-section").style.display = isCompare ? "block" : "none";
+          $("toggle-spot-wrap").style.display = isCompare ? "none" : "inline-flex";
+          $("stats-section").style.display = isCompare ? "none" : "block";
+
+          if (!isCompare) {
+            const savedDefault = state.prefs.defaultSlots[mode] || "q1";
+            $("default-slot-select").value = savedDefault;
+          }
+
+          document.querySelectorAll("#range-group .pill-btn").forEach((btn) => {
+            btn.classList.toggle("is-active", btn.dataset.range === state.prefs.range);
+          });
+
+          document.querySelectorAll("#slot-group .pill-btn").forEach((btn) => {
+            btn.classList.toggle("is-active", btn.dataset.slot === state.activeSlot);
+          });
+
+          document.querySelectorAll("#metric-group .pill-btn").forEach((btn) => {
+            btn.classList.toggle("is-active", btn.dataset.metric === state.prefs.metric);
+            if (isCompare && btn.dataset.metric === "basis") {
+              btn.style.display = "none";
+            } else {
+              btn.style.display = "";
+            }
+          });
+
+          $("toggle-percentiles").checked = !!state.prefs.showPercentiles;
+          $("toggle-spot").checked = !!state.prefs.showSpot;
+
+          // IM 上市自 2022-07，更新全部按钮文案
+          const allBtn = document.querySelector('#range-group .pill-btn[data-range="all"]');
+          if (allBtn) {
+            allBtn.textContent = mode === "IM" ? "全部(2022起)" : mode === "COMPARE" ? "全部(重合期)" : "全部(10年)";
+          }
+        }
+
+        function renderHeroAndContracts(symbol) {
+          const active = getActiveContracts(symbol);
+          const dataset = state.data[symbol];
+          if (!active || !dataset) {
+            $("hero-ann-value").textContent = "--";
+            $("contracts-grid").innerHTML = `<div class="empty-state">暂未加载到 ${symbol} 历史数据</div>`;
+            return;
+          }
+
+          const slot = state.activeSlot;
+          const savedDefault = state.prefs.defaultSlots[symbol] || "q1";
+          const series = getCombinedSeries(symbol);
+
+          // 过滤当月临近交割（<=3天）异常尖刺计算分位
+          function getCleanAnnValues(arr) {
+            const vals = [];
+            for (const rec of arr) {
+              if (slot === "near" && rec.c?.near && rec.c.near[2] <= 3) continue;
+              const v = extractSeriesValue(rec, slot, "ann");
+              if (Number.isFinite(v)) vals.push(v);
+            }
+            return vals;
+          }
+
+          let currentAnn = null;
+          let currentDisc = null;
+          let currentBasis = null;
+          let currentContractText = "持仓量加权均值";
+          let currentCloseText = "--";
+          let currentDaysText = "--";
+          let nearContract = active.contracts.find((c) => c.slot === "near");
+
+          if (slot === "weighted") {
+            currentAnn = active.weightedAnn;
+            const lastRec = series[series.length - 1];
+            currentDisc = extractSeriesValue(lastRec, "weighted", "disc");
+            currentBasis = extractSeriesValue(lastRec, "weighted", "basis");
+          } else {
+            const targetC = active.contracts.find((c) => c.slot === slot) || active.contracts[0];
+            if (targetC) {
+              currentAnn = targetC.annDiscountPct;
+              currentDisc = targetC.discountPct;
+              currentBasis = targetC.basis;
+              currentContractText = `${targetC.contract} (${targetC.expiry}到期)`;
+              currentCloseText = fmtNum(targetC.close, 2);
+              currentDaysText = `${targetC.daysLeft} 天`;
+            }
+          }
+
+          const allVals = getCleanAnnValues(series);
+          const vals1y = getCleanAnnValues(filterByRange(series, "1y"));
+          const vals3y = getCleanAnnValues(filterByRange(series, "3y"));
+
+          const pctAll = calcPercentile(allVals, currentAnn);
+          const pct1y = calcPercentile(vals1y, currentAnn);
+          const pct3y = calcPercentile(vals3y, currentAnn);
+
+          const tag = discountStateTag(currentAnn, pctAll);
+          const defaultMark = slot === savedDefault ? " · 默认观察" : "";
+
+          $("hero-title").textContent = `${dataset.shortName} (${symbol}) · ${SLOT_LABELS[slot]}年化贴水率${defaultMark}`;
+          const badge = $("hero-state-badge");
+          badge.textContent = tag.label;
+          badge.className = `hero-badge ${tag.cls}`;
+
+          $("hero-ann-value").textContent = fmtPct(currentAnn, 2);
+          const basisDir = Number.isFinite(currentBasis) ? (currentBasis <= 0 ? `贴水 ${Math.abs(currentBasis).toFixed(2)} 点` : `升水 ${currentBasis.toFixed(2)} 点`) : "--";
+          $("hero-abs-value").textContent = `绝对贴水 ${fmtPct(currentDisc, 2)} · ${basisDir}`;
+
+          $("hero-meta-line").innerHTML =
+            `<span>合约 ${currentContractText}</span>` +
+            `<span>现货 ${fmtNum(active.spot, 2)}</span>` +
+            (slot === "weighted" ? "" : `<span>期货 ${currentCloseText}</span><span>剩余 ${currentDaysText}</span>`) +
+            `<span>数据 ${active.date} ${active.time}</span>`;
+
+          $("hero-pct-label").textContent = symbol === "IM" ? "上市以来历史分位 (2022起)" : `近10年历史分位 (${dataset.startDate.slice(0, 4)}起)`;
+          $("hero-pct-all-label").textContent = symbol === "IM" ? "全历史分位" : "近10年分位";
+          $("hero-pct-value").textContent = pctAll !== null ? `${pctAll.toFixed(1)}% 分位` : "--";
+          $("hero-pct-marker").style.left = `${Math.max(2, Math.min(98, pctAll ?? 50))}%`;
+          $("hero-pct-1y").textContent = pct1y !== null ? `${pct1y.toFixed(0)}%` : "--";
+          $("hero-pct-3y").textContent = pct3y !== null ? `${pct3y.toFixed(0)}%` : "--";
+          $("hero-pct-all").textContent = pctAll !== null ? `${pctAll.toFixed(0)}%` : "--";
+
+          // 提示条：交割日倒计时 & 分红季
+          const notices = [];
+          if (nearContract && nearContract.daysLeft <= 7) {
+            notices.push(
+              `<span class="notice-chip">当月合约 ${nearContract.contract} 距交割仅剩 ${nearContract.daysLeft} 天（${nearContract.expiry}），临近交割年化易失真，建议重点看下月/季月合约</span>`
+            );
+          } else if (nearContract) {
+            notices.push(
+              `<span class="notice-chip is-info">最近交割日：${nearContract.expiry}（${nearContract.contract}，剩 ${nearContract.daysLeft} 天）</span>`
+            );
+          }
+          const curMonth = todayCstDate().getMonth() + 1;
+          if (curMonth >= 4 && curMonth <= 7) {
+            notices.push(
+              `<span class="notice-chip">当前处于 4–7 月 A 股分红季，表观贴水包含成分股分红预期，对比非分红季时需适当扣除分红影响</span>`
+            );
+          }
+          $("notice-row").innerHTML = notices.join("");
+
+          // 4 个合约卡片
+          $("contracts-stamp").textContent = `${active.isLive ? "盘中实时" : "最新收盘"} · ${active.date} ${active.time}`;
+          const cardsHtml = active.contracts
+            .map((c) => {
+              const isSelected = state.activeSlot === c.slot;
+              const isDefault = savedDefault === c.slot;
+              const annCls = c.annDiscountPct > 0 ? "is-discount" : c.annDiscountPct < 0 ? "is-premium" : "";
+              const basisLabel = c.basis <= 0 ? `贴水 ${Math.abs(c.basis).toFixed(1)}` : `升水 ${c.basis.toFixed(1)}`;
+              return `
+                <button type="button" class="contract-card ${isSelected ? "is-selected" : ""}" data-select-slot="${c.slot}">
+                  <div class="contract-top">
+                    <span class="contract-slot">${c.slotLabel}合约</span>
+                    <span class="contract-code num">${c.contract}</span>
+                  </div>
+                  <div class="contract-ann num ${annCls}">${fmtPct(c.annDiscountPct, 2)}</div>
+                  <div class="contract-details num">
+                    <div class="contract-details-row"><span>绝对贴水</span><span>${fmtPct(c.discountPct, 2)}</span></div>
+                    <div class="contract-details-row"><span>基差 / 价</span><span>${basisLabel} · ${fmtNum(c.close, 1)}</span></div>
+                    <div class="contract-details-row"><span>剩余 / 持仓</span><span>${c.daysLeft}天 · ${fmtInt(c.openInterest)}</span></div>
+                  </div>
+                  ${isDefault ? '<span class="contract-default-tag">★ 默认重点</span>' : ""}
+                </button>
+              `;
+            })
+            .join("");
+          $("contracts-grid").innerHTML = cardsHtml;
+        }
+
+        function renderCompareHero() {
+          const icActive = getActiveContracts("IC");
+          const imActive = getActiveContracts("IM");
+          const slot = state.activeSlot;
+
+          function cardFor(sym, active, color) {
+            const ds = state.data[sym];
+            if (!active || !ds) return "";
+            const series = getCombinedSeries(sym);
+            const c = slot === "weighted" ? null : active.contracts.find((x) => x.slot === slot);
+            const ann = slot === "weighted" ? active.weightedAnn : c?.annDiscountPct;
+            const vals = series.map((r) => extractSeriesValue(r, slot, "ann")).filter(Number.isFinite);
+            const pct = calcPercentile(vals, ann);
+            return `
+              <div class="compare-card" style="border-top: 3px solid ${color}">
+                <div class="compare-card-head">
+                  <strong>${ds.shortName} (${sym}) · ${SLOT_LABELS[slot]}</strong>
+                  <span class="card-sub num">${c ? c.contract : "持仓加权"} · ${active.date}</span>
+                </div>
+                <div class="compare-card-value num" style="color:${color}">${fmtPct(ann, 2)}</div>
+                <div class="card-sub num" style="margin-top:6px">
+                  历史分位：${pct !== null ? pct.toFixed(1) + "%" : "--"} · 现货：${fmtNum(active.spot, 2)}
+                </div>
+              </div>
+            `;
+          }
+
+          $("compare-summary-grid").innerHTML =
+            cardFor("IC", icActive, "#176252") + cardFor("IM", imActive, "#c93b2b");
+        }
+
+        function renderChart() {
+          const mode = state.prefs.mode;
+          const slot = state.activeSlot;
+          const metric = mode === "COMPARE" && state.prefs.metric === "basis" ? "ann" : state.prefs.metric;
+          const range = state.prefs.range;
+          const stage = $("chart-stage");
+
+          const points = [];
+          if (mode === "COMPARE") {
+            const icSeries = filterByRange(getCombinedSeries("IC"), range);
+            const imSeries = filterByRange(getCombinedSeries("IM"), range);
+            const imMap = new Map(imSeries.map((r) => [r.d, r]));
+            for (const r of icSeries) {
+              const r2 = imMap.get(r.d);
+              if (!r2) continue;
+              const v1 = extractSeriesValue(r, slot, metric);
+              const v2 = extractSeriesValue(r2, slot, metric);
+              if (!Number.isFinite(v1) && !Number.isFinite(v2)) continue;
+              // 过滤当月最后3天极端尖刺
+              if (slot === "near" && metric === "ann" && ((r.c?.near && r.c.near[2] <= 3) || (r2.c?.near && r2.c.near[2] <= 3))) {
+                continue;
+              }
+              points.push({ d: r.d, v1, v2, r1: r, r2 });
+            }
+            $("chart-section-title").textContent = `IC vs IM 对比 · ${SLOT_LABELS[slot]} ${METRIC_LABELS[metric]}`;
+          } else {
+            const raw = filterByRange(getCombinedSeries(mode), range);
+            for (const r of raw) {
+              if (slot === "near" && metric === "ann" && r.c?.near && r.c.near[2] <= 3) continue;
+              const v = extractSeriesValue(r, slot, metric);
+              if (!Number.isFinite(v)) continue;
+              points.push({ d: r.d, v, s: r.s, rec: r });
+            }
+            const name = state.data[mode]?.shortName || mode;
+            $("chart-section-title").textContent = `${name} (${mode}) · ${SLOT_LABELS[slot]} ${METRIC_LABELS[metric]}`;
+          }
+
+          const prevLockedDate =
+            state.lockedIndex !== null && state.chartPoints[state.lockedIndex]
+              ? state.chartPoints[state.lockedIndex].d
+              : null;
+
+          state.chartPoints = points;
+          state.hoverIndex = null;
+          if (prevLockedDate) {
+            const foundIdx = points.findIndex((pt) => pt.d === prevLockedDate);
+            state.lockedIndex = foundIdx >= 0 ? foundIdx : null;
+          } else {
+            state.lockedIndex = null;
+          }
+          $("readout-reset-btn").style.display = state.lockedIndex !== null ? "" : "none";
+
+          if (points.length < 2) {
+            stage.innerHTML = `<div class="empty-state">当前条件下暂无足够历史数据</div>`;
+            $("chart-count-hint").textContent = "0 个交易日";
+            $("stats-grid").innerHTML = "";
+            return;
+          }
+
+          $("chart-count-hint").textContent = `共 ${points.length} 个交易日 (${points[0].d} ~ ${points[points.length - 1].d})`;
+
+          const rect = stage.getBoundingClientRect();
+          const width = Math.max(320, Math.round(rect.width || 800));
+          const height = Math.max(240, Math.round(rect.height || 320));
+          const pad = { top: 18, right: state.prefs.showSpot && mode !== "COMPARE" ? 56 : 16, bottom: 28, left: 52 };
+          const plotW = width - pad.left - pad.right;
+          const plotH = height - pad.top - pad.bottom;
+
+          const allVals = [];
+          if (mode === "COMPARE") {
+            for (const p of points) {
+              if (Number.isFinite(p.v1)) allVals.push(p.v1);
+              if (Number.isFinite(p.v2)) allVals.push(p.v2);
+            }
+          } else {
+            for (const p of points) allVals.push(p.v);
+          }
+
+          let minY = Math.min(...allVals);
+          let maxY = Math.max(...allVals);
+          if (minY === maxY) {
+            minY -= 1;
+            maxY += 1;
+          }
+          const spanY = maxY - minY;
+          minY -= spanY * 0.08;
+          maxY += spanY * 0.08;
+
+          const xAt = (i) => pad.left + (i / (points.length - 1)) * plotW;
+          const yAt = (v) => pad.top + ((maxY - v) / (maxY - minY)) * plotH;
+
+          // 现货右轴
+          let spotMin = 0;
+          let spotMax = 1;
+          let spotYAt = null;
+          if (mode !== "COMPARE" && state.prefs.showSpot) {
+            const spots = points.map((p) => p.s).filter(Number.isFinite);
+            spotMin = Math.min(...spots);
+            spotMax = Math.max(...spots);
+            const sSpan = Math.max(1, spotMax - spotMin);
+            spotMin -= sSpan * 0.08;
+            spotMax += sSpan * 0.08;
+            spotYAt = (s) => pad.top + ((spotMax - s) / (spotMax - spotMin)) * plotH;
+          }
+
+          state.chartGeo = { width, height, pad, plotW, plotH, xAt, yAt, spotYAt, mode, metric, slot };
+
+          // 构造 Y 轴刻度
+          const yTicks = 5;
+          let gridSvg = "";
+          for (let i = 0; i <= yTicks; i++) {
+            const val = minY + ((maxY - minY) * i) / yTicks;
+            const y = yAt(val);
+            const label = metric === "basis" ? val.toFixed(0) : `${val.toFixed(1)}%`;
+            gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="#e3ece8" stroke-width="1" />`;
+            gridSvg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#647871" font-size="11">${label}</text>`;
+          }
+
+          // 零轴线
+          if (minY < 0 && maxY > 0) {
+            const zy = yAt(0);
+            gridSvg += `<line x1="${pad.left}" y1="${zy.toFixed(1)}" x2="${width - pad.right}" y2="${zy.toFixed(1)}" stroke="#94a8a0" stroke-width="1.2" stroke-dasharray="4 3" />`;
+          }
+
+          // 分位参考线（单品种）
+          let pctLinesSvg = "";
+          const sortedVals = [...allVals].sort((a, b) => a - b);
+          if (mode !== "COMPARE" && state.prefs.showPercentiles) {
+            const refs = [
+              { q: 0.25, label: "P25", color: "#2b936e" },
+              { q: 0.5, label: "P50", color: "#647871" },
+              { q: 0.75, label: "P75", color: "#d97706" },
+              { q: 0.9, label: "P90", color: "#c93b2b" },
+            ];
+            for (const ref of refs) {
+              const qv = quantile(sortedVals, ref.q);
+              if (!Number.isFinite(qv)) continue;
+              const y = yAt(qv);
+              pctLinesSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" stroke="${ref.color}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 4" />`;
+              pctLinesSvg += `<text x="${width - pad.right - 4}" y="${(y - 3).toFixed(1)}" text-anchor="end" fill="${ref.color}" font-size="10" font-weight="600">${ref.label} ${metric === "basis" ? qv.toFixed(0) : qv.toFixed(1) + "%"}</text>`;
+            }
+          }
+
+          // X 轴日期刻度
+          const xTickCount = Math.min(6, points.length);
+          let xAxisSvg = "";
+          for (let i = 0; i < xTickCount; i++) {
+            const idx = Math.round((i / (xTickCount - 1)) * (points.length - 1));
+            const x = xAt(idx);
+            const dStr = points[idx].d;
+            const shortD = range === "3m" || range === "1y" ? dStr.slice(2, 10) : dStr.slice(0, 7);
+            const anchor = i === 0 ? "start" : i === xTickCount - 1 ? "end" : "middle";
+            xAxisSvg += `<text x="${x.toFixed(1)}" y="${height - 8}" text-anchor="${anchor}" fill="#647871" font-size="11">${shortD}</text>`;
+          }
+
+          // 现货右轴曲线
+          let spotPathSvg = "";
+          if (spotYAt) {
+            const sParts = [];
+            for (let i = 0; i < points.length; i++) {
+              if (!Number.isFinite(points[i].s)) continue;
+              sParts.push(`${sParts.length ? "L" : "M"}${xAt(i).toFixed(1)},${spotYAt(points[i].s).toFixed(1)}`);
+            }
+            spotPathSvg += `<path d="${sParts.join(" ")}" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-opacity="0.7" />`;
+            for (let i = 0; i <= 4; i++) {
+              const sv = spotMin + ((spotMax - spotMin) * i) / 4;
+              const sy = spotYAt(sv);
+              spotPathSvg += `<text x="${width - pad.right + 6}" y="${(sy + 4).toFixed(1)}" text-anchor="start" fill="#8b9aa4" font-size="10">${Math.round(sv)}</text>`;
+            }
+          }
+
+          // 主曲线
+          let mainLinesSvg = "";
+          if (mode === "COMPARE") {
+            const p1 = [];
+            const p2 = [];
+            for (let i = 0; i < points.length; i++) {
+              if (Number.isFinite(points[i].v1)) p1.push(`${p1.length ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(points[i].v1).toFixed(1)}`);
+              if (Number.isFinite(points[i].v2)) p2.push(`${p2.length ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(points[i].v2).toFixed(1)}`);
+            }
+            mainLinesSvg =
+              `<path d="${p1.join(" ")}" fill="none" stroke="#176252" stroke-width="2" stroke-linejoin="round" />` +
+              `<path d="${p2.join(" ")}" fill="none" stroke="#c93b2b" stroke-width="2" stroke-linejoin="round" />`;
+          } else {
+            const lineParts = [];
+            for (let i = 0; i < points.length; i++) {
+              lineParts.push(`${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(points[i].v).toFixed(1)}`);
+            }
+            const baseLineY = minY < 0 && maxY > 0 ? yAt(0) : pad.top + plotH;
+            const areaD = `${lineParts.join(" ")} L${xAt(points.length - 1).toFixed(1)},${baseLineY.toFixed(1)} L${xAt(0).toFixed(1)},${baseLineY.toFixed(1)} Z`;
+            mainLinesSvg =
+              `<defs><linearGradient id="basisAreaGrad" x1="0" y1="0" x2="0" y2="1">` +
+              `<stop offset="0%" stop-color="#176252" stop-opacity="0.22" />` +
+              `<stop offset="100%" stop-color="#176252" stop-opacity="0.02" />` +
+              `</linearGradient></defs>` +
+              `<path d="${areaD}" fill="url(#basisAreaGrad)" />` +
+              `<path d="${lineParts.join(" ")}" fill="none" stroke="#176252" stroke-width="2" stroke-linejoin="round" />`;
+          }
+
+          const crosshairSvg = `
+            <g id="chart-crosshair" style="display:none">
+              <line id="ch-vline" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" stroke="#173d33" stroke-width="1" stroke-dasharray="3 3" />
+              <circle id="ch-dot1" cx="0" cy="0" r="4.5" fill="#176252" stroke="#fff" stroke-width="2" />
+              <circle id="ch-dot2" cx="0" cy="0" r="4.5" fill="#c93b2b" stroke="#fff" stroke-width="2" style="display:none" />
+            </g>
+          `;
+
+          stage.innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img">${gridSvg}${pctLinesSvg}${spotPathSvg}${mainLinesSvg}${xAxisSvg}${crosshairSvg}</svg>`;
+
+          // 更新统计卡片（单品种）
+          if (mode !== "COMPARE") {
+            const mean = allVals.reduce((a, b) => a + b, 0) / allVals.length;
+            const unit = metric === "basis" ? "" : "%";
+            const fmtS = (v) => (Number.isFinite(v) ? `${v.toFixed(metric === "basis" ? 1 : 2)}${unit}` : "--");
+            $("stats-window-label").textContent = `${points[0].d} ~ ${points[points.length - 1].d} · ${SLOT_LABELS[slot]} ${METRIC_LABELS[metric]}`;
+            $("stats-grid").innerHTML = [
+              ["窗口均值", fmtS(mean)],
+              ["中位数 (P50)", fmtS(quantile(sortedVals, 0.5))],
+              ["25% 分位", fmtS(quantile(sortedVals, 0.25))],
+              ["75% 分位", fmtS(quantile(sortedVals, 0.75))],
+              ["90% 分位", fmtS(quantile(sortedVals, 0.9))],
+              ["极值 (低 / 高)", `${fmtS(sortedVals[0])} / ${fmtS(sortedVals[sortedVals.length - 1])}`],
+            ]
+              .map(([k, v]) => `<div class="stat-box"><span>${k}</span><strong>${v}</strong></div>`)
+              .join("");
+          }
+
+          // 若用户已锁定历史某日则保持锁定，否则展示最后一个点
+          if (state.lockedIndex !== null) {
+            updateReadout(state.lockedIndex, true);
+          } else {
+            updateReadout(points.length - 1, false);
+          }
+        }
+
+        function updateReadout(idx, showCrosshair) {
+          const points = state.chartPoints;
+          const geo = state.chartGeo;
+          if (!points.length || !geo) return;
+          const safeIdx = Math.max(0, Math.min(points.length - 1, idx));
+          const p = points[safeIdx];
+
+          $("readout-date").textContent = p.d;
+          const itemsEl = $("readout-items");
+
+          if (geo.mode === "COMPARE") {
+            const fmtV = (v) => (geo.metric === "basis" ? fmtNum(v, 1) : fmtPct(v, 2));
+            const diff = Number.isFinite(p.v1) && Number.isFinite(p.v2) ? p.v2 - p.v1 : null;
+            itemsEl.innerHTML =
+              `<span class="readout-item"><span style="color:#176252;font-weight:700">● IC</span><strong>${fmtV(p.v1)}</strong></span>` +
+              `<span class="readout-item"><span style="color:#c93b2b;font-weight:700">● IM</span><strong>${fmtV(p.v2)}</strong></span>` +
+              `<span class="readout-item">差值(IM-IC)<strong>${fmtV(diff)}</strong></span>`;
+          } else {
+            const rec = p.rec;
+            const slotRow = geo.slot === "weighted" ? null : rec.c && rec.c[geo.slot];
+            const ann = extractSeriesValue(rec, geo.slot, "ann");
+            const disc = extractSeriesValue(rec, geo.slot, "disc");
+            const basis = extractSeriesValue(rec, geo.slot, "basis");
+            const annCls = Number.isFinite(ann) ? (ann > 0 ? "is-discount" : ann < 0 ? "is-premium" : "") : "";
+            const contractStr = slotRow ? `${slotRow[0]} (剩${slotRow[2]}天)` : "持仓加权";
+            itemsEl.innerHTML =
+              `<span class="readout-item">合约<strong>${contractStr}</strong></span>` +
+              `<span class="readout-item">年化贴水<strong class="${annCls}">${fmtPct(ann, 2)}</strong></span>` +
+              `<span class="readout-item">绝对贴水<strong>${fmtPct(disc, 2)}</strong></span>` +
+              `<span class="readout-item">基差<strong>${fmtNum(basis, 1, true)}</strong></span>` +
+              `<span class="readout-item">现货<strong>${fmtNum(rec.s, 2)}</strong></span>`;
+          }
+
+          const ch = $("chart-crosshair");
+          if (!ch) return;
+          if (!showCrosshair) {
+            ch.style.display = "none";
+            return;
+          }
+          ch.style.display = "";
+          const x = geo.xAt(safeIdx);
+          $("ch-vline").setAttribute("x1", x.toFixed(1));
+          $("ch-vline").setAttribute("x2", x.toFixed(1));
+
+          const dot1 = $("ch-dot1");
+          const dot2 = $("ch-dot2");
+          if (geo.mode === "COMPARE") {
+            if (Number.isFinite(p.v1)) {
+              dot1.style.display = "";
+              dot1.setAttribute("cx", x.toFixed(1));
+              dot1.setAttribute("cy", geo.yAt(p.v1).toFixed(1));
+            } else {
+              dot1.style.display = "none";
+            }
+            if (Number.isFinite(p.v2)) {
+              dot2.style.display = "";
+              dot2.setAttribute("cx", x.toFixed(1));
+              dot2.setAttribute("cy", geo.yAt(p.v2).toFixed(1));
+            } else {
+              dot2.style.display = "none";
+            }
+          } else {
+            dot1.style.display = "";
+            dot1.setAttribute("cx", x.toFixed(1));
+            dot1.setAttribute("cy", geo.yAt(p.v).toFixed(1));
+            dot2.style.display = "none";
+          }
+        }
+
+        function indexFromClientX(clientX) {
+          const stage = $("chart-stage");
+          const geo = state.chartGeo;
+          const pts = state.chartPoints;
+          if (!geo || !pts.length) return 0;
+          const rect = stage.getBoundingClientRect();
+          const localX = clientX - rect.left;
+          const ratio = (localX - geo.pad.left) / Math.max(1, geo.plotW);
+          const clamped = Math.max(0, Math.min(1, ratio));
+          return Math.round(clamped * (pts.length - 1));
+        }
+
+        function bindChartInteraction() {
+          const stage = $("chart-stage");
+
+          // 严格阻止选中文本与默认拖拽
+          stage.addEventListener("selectstart", (e) => e.preventDefault());
+          stage.addEventListener("dragstart", (e) => e.preventDefault());
+
+          stage.addEventListener("pointerdown", (e) => {
+            if (!state.chartPoints.length) return;
+            state.pointerStartX = e.clientX;
+            state.pointerStartY = e.clientY;
+            state.isPointerDragging = true;
+
+            if (e.pointerType === "mouse") {
+              e.preventDefault();
+            }
+            try {
+              stage.setPointerCapture(e.pointerId);
+            } catch {}
+
+            const idx = indexFromClientX(e.clientX);
+            state.lockedIndex = idx;
+            $("readout-reset-btn").style.display = "";
+            updateReadout(idx, true);
+          });
+
+          stage.addEventListener("pointermove", (e) => {
+            if (!state.chartPoints.length) return;
+            if (e.pointerType === "mouse") {
+              const idx = indexFromClientX(e.clientX);
+              if (state.isPointerDragging) {
+                state.lockedIndex = idx;
+                $("readout-reset-btn").style.display = "";
+              } else {
+                state.hoverIndex = idx;
+              }
+              updateReadout(idx, true);
+              return;
+            }
+            // 触摸滑动：水平拖动时实时更新读数
+            if (state.isPointerDragging) {
+              const dx = Math.abs(e.clientX - state.pointerStartX);
+              const dy = Math.abs(e.clientY - state.pointerStartY);
+              if (dx > 4 || dx >= dy) {
+                const idx = indexFromClientX(e.clientX);
+                state.lockedIndex = idx;
+                $("readout-reset-btn").style.display = "";
+                updateReadout(idx, true);
+              }
+            }
+          });
+
+          const endDrag = (e) => {
+            state.isPointerDragging = false;
+            try {
+              if (e && e.pointerId !== undefined) stage.releasePointerCapture(e.pointerId);
+            } catch {}
+          };
+
+          stage.addEventListener("pointerup", endDrag);
+          stage.addEventListener("pointercancel", endDrag);
+
+          stage.addEventListener("pointerleave", (e) => {
+            if (e.pointerType === "mouse" && !state.isPointerDragging) {
+              state.hoverIndex = null;
+              if (state.lockedIndex !== null) {
+                updateReadout(state.lockedIndex, true);
+              } else {
+                updateReadout(state.chartPoints.length - 1, false);
+              }
+            }
+          });
+
+          $("readout-reset-btn").addEventListener("click", () => {
+            state.lockedIndex = null;
+            state.hoverIndex = null;
+            $("readout-reset-btn").style.display = "none";
+            updateReadout(state.chartPoints.length - 1, false);
+          });
+        }
+
+        function renderAll() {
+          syncControlStates();
+          if (state.prefs.mode === "COMPARE") {
+            renderCompareHero();
+          } else {
+            renderHeroAndContracts(state.prefs.mode);
+          }
+          renderChart();
+        }
+
+        function bindEvents() {
+          // 品种切换
+          document.querySelectorAll(".symbol-tab").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const mode = btn.dataset.mode;
+              state.prefs.mode = mode;
+              if (mode === "IC" || mode === "IM") {
+                state.activeSlot = state.prefs.defaultSlots[mode] || "q1";
+              }
+              savePrefs();
+              renderAll();
+            });
+          });
+
+          // 默认重点展示合约选择（永久记忆）
+          $("default-slot-select").addEventListener("change", (e) => {
+            const val = e.target.value;
+            const mode = state.prefs.mode;
+            if (mode === "IC" || mode === "IM") {
+              state.prefs.defaultSlots[mode] = val;
+              state.activeSlot = val;
+              savePrefs();
+              renderAll();
+            }
+          });
+
+          // 点击 4 合约卡片临时切换当前观察合约
+          $("contracts-grid").addEventListener("click", (e) => {
+            const card = e.target.closest("[data-select-slot]");
+            if (!card) return;
+            state.activeSlot = card.dataset.selectSlot;
+            renderAll();
+          });
+
+          // 图表合约切换
+          document.querySelectorAll("#slot-group .pill-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.activeSlot = btn.dataset.slot;
+              renderAll();
+            });
+          });
+
+          // 时间范围切换
+          document.querySelectorAll("#range-group .pill-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.prefs.range = btn.dataset.range;
+              savePrefs();
+              renderAll();
+            });
+          });
+
+          // 指标切换
+          document.querySelectorAll("#metric-group .pill-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.prefs.metric = btn.dataset.metric;
+              savePrefs();
+              renderAll();
+            });
+          });
+
+          $("toggle-percentiles").addEventListener("change", (e) => {
+            state.prefs.showPercentiles = e.target.checked;
+            savePrefs();
+            renderChart();
+          });
+
+          $("toggle-spot").addEventListener("change", (e) => {
+            state.prefs.showSpot = e.target.checked;
+            savePrefs();
+            renderChart();
+          });
+
+          $("refresh-live-btn").addEventListener("click", () => {
+            fetchLiveQuotes();
+          });
+
+          // 窗口缩放重绘
+          let resizeTimer = null;
+          window.addEventListener("resize", () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => renderChart(), 120);
+          });
+
+          bindChartInteraction();
+        }
+
+        async function init() {
+          bindEvents();
+          const [ic, im] = await Promise.all([loadStaticSymbol("IC"), loadStaticSymbol("IM")]);
+          state.data.IC = ic;
+          state.data.IM = im;
+
+          if (!ic && !im) {
+            setStatus("err", "未找到历史数据文件");
+            return;
+          }
+          const latestD = ic?.latestDate || im?.latestDate || "--";
+          setStatus("close", `收盘数据 · ${latestD}`);
+          renderAll();
+
+          // 自动尝试拉取一次盘中实时行情
+          fetchLiveQuotes();
+        }
+
+        init();
+      })();
+    </script>
+  </body>
+</html>
