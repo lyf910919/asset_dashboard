@@ -18,6 +18,7 @@ import {
 import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=20261203-fundname";
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
 import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
+import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -194,6 +195,18 @@ const el = {
   holdingManualPriceInput: document.querySelector("#holding-manual-price-input"),
   holdingSaveBtn: document.querySelector("#holding-save-btn"),
   holdingCancelBtn: document.querySelector("#holding-cancel-btn"),
+  batchImportBtn: document.querySelector("#batch-import-btn"),
+  batchImportQuickBtn: document.querySelector("#batch-import-quick-btn"),
+  batchImportModal: document.querySelector("#batch-import-modal"),
+  batchImportModalDesc: document.querySelector("#batch-import-modal-desc"),
+  batchImportInput: document.querySelector("#batch-import-input"),
+  batchImportArchiveZero: document.querySelector("#batch-import-archive-zero"),
+  batchImportFillCurrentBtn: document.querySelector("#batch-import-fill-current-btn"),
+  batchImportClearBtn: document.querySelector("#batch-import-clear-btn"),
+  batchImportSummary: document.querySelector("#batch-import-summary"),
+  batchImportPreview: document.querySelector("#batch-import-preview"),
+  batchImportApplyBtn: document.querySelector("#batch-import-apply-btn"),
+  batchImportCancelBtn: document.querySelector("#batch-import-cancel-btn"),
   lockBtn: document.querySelector("#lock-btn"),
   syncBtn: document.querySelector("#sync-btn"),
   syncPullBtn: document.querySelector("#sync-pull-btn"),
@@ -3022,6 +3035,7 @@ function updateModalOpenState() {
     !el.passwordModal.hidden ||
     !el.accountModal.hidden ||
     !el.holdingModal.hidden ||
+    Boolean(el.batchImportModal && !el.batchImportModal.hidden) ||
     !el.groupTargetModal.hidden ||
     !el.archiveModal.hidden ||
     !el.deleteConfirmModal.hidden;
@@ -3521,6 +3535,315 @@ function saveHoldingFromModal() {
   }
 }
 
+function openBatchImportModal() {
+  if (!state.unlocked || !state.vault) {
+    setVaultStatus("请先解锁后再批量导入持仓", "bad");
+    openUnlockModal();
+    return;
+  }
+  const account = getActiveAccount();
+  if (!account || !el.batchImportModal) return;
+
+  if (el.batchImportModalDesc) {
+    el.batchImportModalDesc.textContent = `当前目标账户：「${account.name}」。每行一只基金，用 | 分隔，默认仅更新文本中出现的基金，未列出的持仓保持不变。`;
+  }
+  el.batchImportModal.hidden = false;
+  updateModalOpenState();
+  renderBatchImportPreview();
+  const card = el.batchImportModal.querySelector(".modal-card");
+  if (card instanceof HTMLElement) {
+    card.focus({ preventScroll: true });
+  }
+}
+
+function closeBatchImportModal() {
+  if (!el.batchImportModal) return;
+  el.batchImportModal.hidden = true;
+  updateModalOpenState();
+}
+
+function createBatchPreviewItem({ title, detail, badgeText, badgeClass, itemClass = "" }) {
+  const row = document.createElement("div");
+  row.className = `batch-import-item${itemClass ? ` ${itemClass}` : ""}`;
+
+  const main = document.createElement("div");
+  main.className = "batch-import-item-main";
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "batch-import-item-title";
+  titleEl.textContent = title;
+  main.appendChild(titleEl);
+
+  if (detail) {
+    const detailEl = document.createElement("div");
+    detailEl.className = "batch-import-item-changes";
+    detailEl.textContent = detail;
+    main.appendChild(detailEl);
+  }
+
+  row.appendChild(main);
+
+  if (badgeText) {
+    const badge = document.createElement("span");
+    badge.className = `batch-import-badge ${badgeClass || ""}`.trim();
+    badge.textContent = badgeText;
+    row.appendChild(badge);
+  }
+
+  return row;
+}
+
+function renderBatchImportPreview() {
+  if (!el.batchImportPreview || !el.batchImportSummary || !el.batchImportApplyBtn) return;
+  const account = getActiveAccount();
+  const rawText = el.batchImportInput?.value || "";
+  const archiveZeroUnits = Boolean(el.batchImportArchiveZero?.checked);
+
+  el.batchImportPreview.innerHTML = "";
+  el.batchImportSummary.classList.remove("is-error", "is-ready");
+
+  if (!rawText.trim()) {
+    el.batchImportSummary.textContent = "粘贴文本后自动解析变更";
+    el.batchImportApplyBtn.disabled = true;
+    const empty = document.createElement("p");
+    empty.className = "batch-import-empty";
+    empty.textContent = "尚未输入内容。可粘贴截图解析结果，或点击上方「填入当前持仓」生成模板。";
+    el.batchImportPreview.appendChild(empty);
+    return;
+  }
+
+  const parsed = parseBatchImportText(rawText);
+  const plan = buildBatchImportPlan(account, parsed.entries, { archiveZeroUnits });
+
+  const fragment = document.createDocumentFragment();
+  parsed.errors.forEach((err) => {
+    fragment.appendChild(
+      createBatchPreviewItem({
+        title: `第 ${err.lineNumber} 行解析失败`,
+        detail: err.message,
+        itemClass: "is-error",
+      }),
+    );
+  });
+
+  plan.warnings.forEach((msg) => {
+    fragment.appendChild(
+      createBatchPreviewItem({
+        title: "提示",
+        detail: msg,
+        itemClass: "is-warning",
+      }),
+    );
+  });
+
+  const badgeMeta = {
+    update: { text: "更新", cls: "is-update" },
+    add: { text: "新增", cls: "is-add" },
+    archive: { text: "归档", cls: "is-archive" },
+    noop: { text: "无变化", cls: "is-noop" },
+  };
+
+  plan.operations.forEach((op) => {
+    const meta = badgeMeta[op.kind] || badgeMeta.noop;
+    const title = op.displayName && op.displayName !== op.code ? `${op.code} ${op.displayName}` : op.code;
+    fragment.appendChild(
+      createBatchPreviewItem({
+        title,
+        detail: op.changes.join(" ｜ "),
+        badgeText: meta.text,
+        badgeClass: meta.cls,
+      }),
+    );
+  });
+
+  if (!fragment.childNodes.length) {
+    const empty = document.createElement("p");
+    empty.className = "batch-import-empty";
+    empty.textContent = "没有解析到可执行的持仓行（仅包含注释或空行）。";
+    fragment.appendChild(empty);
+  }
+
+  el.batchImportPreview.appendChild(fragment);
+
+  const actionableCount = plan.stats.add + plan.stats.update + plan.stats.archive;
+  if (parsed.errors.length > 0) {
+    el.batchImportSummary.textContent = `存在 ${parsed.errors.length} 处格式错误，请修正后再导入`;
+    el.batchImportSummary.classList.add("is-error");
+    el.batchImportApplyBtn.disabled = true;
+    return;
+  }
+
+  if (actionableCount === 0) {
+    el.batchImportSummary.textContent = `已解析 ${parsed.entries.length} 条，无实际变更`;
+    el.batchImportApplyBtn.disabled = true;
+    return;
+  }
+
+  const parts = [];
+  if (plan.stats.update > 0) parts.push(`更新 ${plan.stats.update} 只`);
+  if (plan.stats.add > 0) parts.push(`新增 ${plan.stats.add} 只`);
+  if (plan.stats.archive > 0) parts.push(`归档 ${plan.stats.archive} 只`);
+  if (plan.stats.noop > 0) parts.push(`无变化 ${plan.stats.noop} 只`);
+  el.batchImportSummary.textContent = `准备就绪：${parts.join("，")}`;
+  el.batchImportSummary.classList.add("is-ready");
+  el.batchImportApplyBtn.disabled = false;
+}
+
+function applyBatchImportFromModal() {
+  if (!state.unlocked || !state.vault) return;
+  const account = getActiveAccount();
+  if (!account) return;
+
+  const rawText = el.batchImportInput?.value || "";
+  const archiveZeroUnits = Boolean(el.batchImportArchiveZero?.checked);
+  const parsed = parseBatchImportText(rawText);
+  if (parsed.errors.length > 0) {
+    renderBatchImportPreview();
+    return;
+  }
+
+  const plan = buildBatchImportPlan(account, parsed.entries, { archiveZeroUnits });
+  const actionable = plan.operations.filter((op) => op.kind !== "noop");
+  if (actionable.length === 0) {
+    renderBatchImportPreview();
+    return;
+  }
+
+  const stamp = nowIso();
+  const settingsBefore = cloneForHistory(account.settings || {});
+  const nextFundTargets = { ...normalizeFundTargets(account.settings?.fundTargets) };
+  let targetsTouched = false;
+  let needsQuoteRefresh = false;
+
+  const pendingEvents = [];
+
+  actionable.forEach((op) => {
+    const entry = op.entry;
+    if (op.kind === "add") {
+      const created = createHolding({
+        code: entry.code,
+        name: entry.name || "",
+        units: entry.units ?? 0,
+        cost: entry.cost ?? null,
+        assetClass: entry.assetClass || "stock",
+        groupName: entry.groupName || DEFAULT_GROUP_NAME,
+        sortOrder: getNextSortOrder(state.vault),
+      });
+      created.updatedAt = stamp;
+      account.holdings.push(created);
+      if (entry.targetShare !== undefined && entry.targetShare > 0) {
+        nextFundTargets[created.id] = entry.targetShare;
+        targetsTouched = true;
+      }
+      pendingEvents.push({
+        type: "ADD",
+        payload: { holdingId: created.id, holding: buildHistoryHoldingSnapshot(created) },
+      });
+      const existingQuote = state.quoteMap.get(created.code);
+      const hasValidName = existingQuote?.ok && isValidResolvedFundName(existingQuote?.data?.name, created.code);
+      if (!existingQuote || !hasValidName) {
+        needsQuoteRefresh = true;
+      }
+      return;
+    }
+
+    const holding = account.holdings.find((item) => item.id === op.holdingId && !item.deleted);
+    if (!holding) return;
+
+    if (op.kind === "archive") {
+      const historyHolding = buildHistoryHoldingSnapshot(holding);
+      holding.deleted = true;
+      holding.deletedAt = stamp;
+      holding.updatedAt = stamp;
+      if (Object.prototype.hasOwnProperty.call(nextFundTargets, holding.id)) {
+        delete nextFundTargets[holding.id];
+        targetsTouched = true;
+      }
+      pendingEvents.push({
+        type: "DELETE",
+        payload: { holdingId: holding.id, holding: historyHolding },
+      });
+      return;
+    }
+
+    const beforeSnapshot = buildHistoryHoldingSnapshot(holding);
+    if (entry.units !== undefined) {
+      holding.units = entry.units;
+      holding.manualAmount = null;
+    }
+    if (entry.clearCost) {
+      holding.cost = null;
+    } else if (entry.cost !== undefined) {
+      holding.cost = entry.cost;
+    }
+    if (entry.assetClass !== undefined) {
+      holding.assetClass = normalizeAssetClass(entry.assetClass);
+    }
+    if (entry.groupName !== undefined && entry.groupName) {
+      holding.groupName = normalizeGroupName(entry.groupName);
+    }
+    if (entry.name && !holding.name) {
+      holding.name = entry.name;
+    }
+    holding.updatedAt = stamp;
+
+    const afterSnapshot = buildHistoryHoldingSnapshot(holding);
+    const diff = diffTrackedFields(beforeSnapshot, afterSnapshot, HOLDING_HISTORY_FIELDS);
+    if (diff.changed) {
+      pendingEvents.push({
+        type: "UPDATE",
+        payload: { holdingId: holding.id, before: diff.before, after: diff.after },
+      });
+    }
+
+    if (entry.targetShare !== undefined) {
+      if (entry.targetShare > 0) {
+        nextFundTargets[holding.id] = entry.targetShare;
+      } else {
+        delete nextFundTargets[holding.id];
+      }
+      targetsTouched = true;
+    }
+  });
+
+  reindexHoldingSortOrders(account.holdings);
+  ensureAtLeastOneActiveHolding();
+
+  if (targetsTouched) {
+    account.settings.fundTargets = nextFundTargets;
+    account.settingsUpdatedAt = stamp;
+    const settingsDiff = diffTrackedFields(settingsBefore, account.settings, SETTINGS_HISTORY_FIELDS);
+    if (settingsDiff.changed) {
+      pendingEvents.push({
+        type: "SETTINGS_CHANGE",
+        payload: { before: settingsDiff.before, after: settingsDiff.after },
+      });
+    }
+  }
+
+  account.updatedAt = stamp;
+  state.vault.updatedAt = stamp;
+
+  renderAllPanels();
+  renderArchiveModal();
+  pendingEvents.forEach((evt) => {
+    void emitHistoryChange(evt.type, evt.payload, account.id);
+  });
+  schedulePersist();
+  scheduleSync();
+  closeBatchImportModal();
+
+  const summaryParts = [];
+  if (plan.stats.update > 0) summaryParts.push(`更新 ${plan.stats.update} 只`);
+  if (plan.stats.add > 0) summaryParts.push(`新增 ${plan.stats.add} 只`);
+  if (plan.stats.archive > 0) summaryParts.push(`归档 ${plan.stats.archive} 只`);
+  setVaultStatus(`批量导入完成（${account.name}）：${summaryParts.join("，")}`, "good");
+
+  if (needsQuoteRefresh) {
+    void refreshData();
+  }
+}
+
 function updateTargetInVault(scope, targetKey, targetShare) {
   if (!state.vault) return;
   const account = getActiveAccount();
@@ -3747,6 +4070,8 @@ function updateLockUI() {
   if (el.historyReplayBtn) el.historyReplayBtn.disabled = !state.unlocked;
   el.addRowBtn.disabled = !state.unlocked;
   el.addHoldingQuickBtn.disabled = !state.unlocked;
+  if (el.batchImportBtn) el.batchImportBtn.disabled = !state.unlocked;
+  if (el.batchImportQuickBtn) el.batchImportQuickBtn.disabled = !state.unlocked;
   el.changePassBtn.disabled = !state.unlocked;
   el.accountSelect.disabled = !state.unlocked;
   el.displayCurrencyButtons.forEach((button) => {
@@ -7160,6 +7485,29 @@ function bindEvents() {
     saveHoldingFromModal();
   });
 
+  el.batchImportBtn?.addEventListener("click", () => openBatchImportModal());
+  el.batchImportQuickBtn?.addEventListener("click", () => openBatchImportModal());
+  el.batchImportCancelBtn?.addEventListener("click", () => closeBatchImportModal());
+  el.batchImportApplyBtn?.addEventListener("click", () => applyBatchImportFromModal());
+  el.batchImportInput?.addEventListener("input", () => renderBatchImportPreview());
+  el.batchImportArchiveZero?.addEventListener("change", () => renderBatchImportPreview());
+  el.batchImportFillCurrentBtn?.addEventListener("click", () => {
+    const account = getActiveAccount();
+    if (!account || !el.batchImportInput) return;
+    el.batchImportInput.value = formatAccountAsBatchText(account, state.quoteMap);
+    renderBatchImportPreview();
+  });
+  el.batchImportClearBtn?.addEventListener("click", () => {
+    if (!el.batchImportInput) return;
+    el.batchImportInput.value = "";
+    renderBatchImportPreview();
+  });
+  el.batchImportModal?.addEventListener("click", (event) => {
+    if (event.target === el.batchImportModal) {
+      closeBatchImportModal();
+    }
+  });
+
   el.groupTargetCancelBtn.addEventListener("click", () => closeGroupTargetModal());
 
   el.groupTargetSaveBtn.addEventListener("click", () => saveGroupTargetFromModal());
@@ -7477,6 +7825,10 @@ function bindEvents() {
     }
     if (!el.holdingModal.hidden) {
       closeHoldingModal();
+      return;
+    }
+    if (el.batchImportModal && !el.batchImportModal.hidden) {
+      closeBatchImportModal();
       return;
     }
     if (!el.groupTargetModal.hidden) {

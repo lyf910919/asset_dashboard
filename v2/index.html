@@ -6,7 +6,7 @@
     <title>资产看板</title>
     <meta name="theme-color" content="#f3f5f4" />
     <link rel="manifest" href="./manifest.webmanifest?v=20261118-dashboard-r2" />
-    <link rel="stylesheet" href="./styles.css?v=20261118-quote-mode" />
+    <link rel="stylesheet" href="./styles.css?v=20261208-batch-import" />
     <link rel="stylesheet" href="./workspace.css?v=20261118-dashboard-r2" />
   </head>
   <body class="workspace assets-page">
@@ -108,7 +108,10 @@
                 </select>
               </div>
             </div>
-            <button id="add-holding-quick-btn" class="btn btn-primary"><svg aria-hidden="true"><use href="./navigation.svg#plus"></use></svg>新增持仓</button>
+            <div class="view-actions">
+              <button id="batch-import-quick-btn" class="btn btn-lite" type="button">批量导入</button>
+              <button id="add-holding-quick-btn" class="btn btn-primary"><svg aria-hidden="true"><use href="./navigation.svg#plus"></use></svg>新增持仓</button>
+            </div>
           </div>
 
           <div class="view-level-toolbar">
@@ -311,7 +314,10 @@
         <div id="tab-config" class="tab-content">
           <div class="config-toolbar">
             <h2 class="section-title">持仓管理</h2>
-            <button id="add-row-btn" class="btn btn-primary"><svg aria-hidden="true"><use href="./navigation.svg#plus"></use></svg>新增持仓</button>
+            <div class="view-actions">
+              <button id="batch-import-btn" class="btn btn-lite" type="button">批量导入</button>
+              <button id="add-row-btn" class="btn btn-primary"><svg aria-hidden="true"><use href="./navigation.svg#plus"></use></svg>新增持仓</button>
+            </div>
           </div>
           <div id="config-list" class="config-list"></div>
           <section class="panel config-settings">
@@ -534,6 +540,50 @@
       </div>
     </div>
 
+    <div id="batch-import-modal" class="modal-backdrop" hidden>
+      <div class="modal-card modal-card-wide batch-import-card" role="dialog" aria-modal="true" aria-labelledby="batch-import-modal-title" tabindex="-1">
+        <h2 id="batch-import-modal-title">纯文本批量导入持仓</h2>
+        <p id="batch-import-modal-desc" class="modal-desc">
+          每行一只基金，用 <code>|</code> 分隔，默认仅更新文本中出现的基金，未列出的持仓保持不变。
+        </p>
+        <div class="batch-import-format-hint">
+          <code>003156 | 份额=123456.78 | 目标=14% | 名称=招商招悦纯债A</code>
+          <span>支持字段：<code>份额=</code>、<code>成本=</code>、<code>目标=</code>、<code>大类=</code>、<code>分组=</code>、<code>名称=</code>、<code>操作=归档</code>；也可简写 <code>003156 | 123456.78</code></span>
+        </div>
+        <div class="field batch-import-field">
+          <div class="batch-import-label-row">
+            <label for="batch-import-input">粘贴批量更新文本</label>
+            <div class="batch-import-quick-actions">
+              <button id="batch-import-fill-current-btn" class="btn btn-ghost btn-sm" type="button">填入当前持仓</button>
+              <button id="batch-import-clear-btn" class="btn btn-ghost btn-sm" type="button">清空</button>
+            </div>
+          </div>
+          <textarea
+            id="batch-import-input"
+            class="batch-import-textarea"
+            rows="8"
+            spellcheck="false"
+            placeholder="# 粘贴截图解析结果或按行编辑，例如：&#10;003156 | 份额=123456.78 | 名称=招商招悦纯债A&#10;007169 | 份额=88888.88 | 目标=13%&#10;011649 | 份额=0 | 目标=0%"
+          ></textarea>
+        </div>
+        <label class="checkbox-row batch-import-option">
+          <input id="batch-import-archive-zero" type="checkbox" />
+          <span>将份额为 0 的基金自动移入归档并清除目标仓位</span>
+        </label>
+        <div class="batch-import-preview-box">
+          <div class="batch-import-preview-head">
+            <span class="batch-import-preview-title">变更预览</span>
+            <span id="batch-import-summary" class="batch-import-summary">粘贴文本后自动解析变更</span>
+          </div>
+          <div id="batch-import-preview" class="batch-import-preview-list"></div>
+        </div>
+        <div class="row-buttons modal-actions">
+          <button id="batch-import-apply-btn" class="btn btn-primary" type="button" disabled>确认批量更新</button>
+          <button id="batch-import-cancel-btn" class="btn btn-ghost" type="button">取消</button>
+        </div>
+      </div>
+    </div>
+
     <div id="group-target-modal" class="modal-backdrop" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="group-target-modal-title">
         <h2 id="group-target-modal-title">设置分组目标仓位</h2>
@@ -607,10 +657,10 @@
       </article>
     </template>
 
-    <script src="./app.js?v=20261203-fundname" type="module"></script>
+    <script src="./app.js?v=20261208-batch-import" type="module"></script>
     <script>
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("./sw.js?v=20261118-quote-mode").catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=20261208-batch-import").catch(() => {});
       }
     </script>
   </body>
