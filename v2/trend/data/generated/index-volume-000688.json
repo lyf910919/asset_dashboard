@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "indexCode": "000688",
   "indexName": "科创50",
-  "generatedAt": "2026-12-08T20:19:34+08:00",
+  "generatedAt": "2026-12-08T21:04:30+08:00",
   "constituentVersionDate": "2025-09-23",
   "constituentSourceName": "上交所科创50指数成分股（2025年第三季度）",
   "constituentSourceUrl": "https://www.sse.com.cn/market/sseindex/indexlist/",
@@ -32,10 +32,10 @@
   "series": [
     {
       "date": "2026-09-29",
-      "volumeHands": 2999940.7,
+      "volumeHands": 2999940.7000000007,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6106.394000000001,
+      "closeSum": 6106.394000000002,
       "constituentCount": 32
     },
     {
@@ -43,7 +43,7 @@
       "volumeHands": 5136802.719999999,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7599.121999999999,
+      "closeSum": 7599.122000000001,
       "constituentCount": 50
     },
     {
@@ -51,12 +51,12 @@
       "volumeHands": 6564727.239999999,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7277.642,
+      "closeSum": 7277.642000000001,
       "constituentCount": 50
     },
     {
       "date": "2026-10-09",
-      "volumeHands": 7101051.130000001,
+      "volumeHands": 7101051.130000002,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 7292.762,
@@ -67,7 +67,7 @@
       "volumeHands": 4965271.31,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7213.012000000004,
+      "closeSum": 7213.012000000003,
       "constituentCount": 50
     },
     {
@@ -88,7 +88,7 @@
     },
     {
       "date": "2026-10-15",
-      "volumeHands": 6984113.869999999,
+      "volumeHands": 6984113.87,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6901.941999999999,
@@ -96,15 +96,15 @@
     },
     {
       "date": "2026-10-16",
-      "volumeHands": 6127128.760000001,
+      "volumeHands": 6127128.76,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6938.812000000001,
+      "closeSum": 6938.812,
       "constituentCount": 50
     },
     {
       "date": "2026-10-19",
-      "volumeHands": 6175509.910000002,
+      "volumeHands": 6175509.910000004,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6815.282000000001,
@@ -112,7 +112,7 @@
     },
     {
       "date": "2026-10-20",
-      "volumeHands": 6452268.119999999,
+      "volumeHands": 6452268.12,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6922.161999999998,
@@ -120,10 +120,10 @@
     },
     {
       "date": "2026-10-21",
-      "volumeHands": 5494798.100000001,
+      "volumeHands": 5494798.1,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6933.542000000001,
+      "closeSum": 6933.542000000002,
       "constituentCount": 50
     },
     {
@@ -131,7 +131,7 @@
       "volumeHands": 6374621.3500000015,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6758.921999999998,
+      "closeSum": 6758.921999999999,
       "constituentCount": 50
     },
     {
@@ -139,7 +139,7 @@
       "volumeHands": 8485210.45,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6998.168,
+      "closeSum": 6998.168000000001,
       "constituentCount": 50
     },
     {
@@ -152,7 +152,7 @@
     },
     {
       "date": "2026-10-27",
-      "volumeHands": 6099070.82,
+      "volumeHands": 6099070.819999999,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6530.777999999998,
@@ -176,7 +176,7 @@
     },
     {
       "date": "2026-10-30",
-      "volumeHands": 6826208.479999999,
+      "volumeHands": 6826208.479999998,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6056.158,
@@ -184,10 +184,10 @@
     },
     {
       "date": "2026-11-02",
-      "volumeHands": 8522119.37,
+      "volumeHands": 8522119.370000001,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6261.278000000001,
+      "closeSum": 6261.278,
       "constituentCount": 50
     },
     {
@@ -195,23 +195,23 @@
       "volumeHands": 8623286.540000001,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6030.6179999999995,
+      "closeSum": 6030.617999999999,
       "constituentCount": 50
     },
     {
       "date": "2026-11-04",
-      "volumeHands": 10140612.819999998,
+      "volumeHands": 10140612.82,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6634.927999999999,
+      "closeSum": 6634.928,
       "constituentCount": 50
     },
     {
       "date": "2026-11-05",
-      "volumeHands": 11026928.460000003,
+      "volumeHands": 11026928.46,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6786.5779999999995,
+      "closeSum": 6786.577999999999,
       "constituentCount": 50
     },
     {
@@ -219,7 +219,7 @@
       "volumeHands": 8682879.31,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6632.900000000001,
+      "closeSum": 6632.9000000000015,
       "constituentCount": 50
     },
     {
@@ -227,7 +227,7 @@
       "volumeHands": 6419723.22,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6674.949999999998,
+      "closeSum": 6674.949999999997,
       "constituentCount": 50
     },
     {
@@ -235,12 +235,12 @@
       "volumeHands": 5688622.5699999975,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6748.829999999997,
+      "closeSum": 6748.829999999998,
       "constituentCount": 50
     },
     {
       "date": "2026-11-11",
-      "volumeHands": 6171259.090000003,
+      "volumeHands": 6171259.090000004,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6911.63,
@@ -259,7 +259,7 @@
       "volumeHands": 6901595.689999999,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6772.038000000001,
+      "closeSum": 6772.0380000000005,
       "constituentCount": 50
     },
     {
@@ -267,7 +267,7 @@
       "volumeHands": 6878674.21,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6466.960000000001,
+      "closeSum": 6466.960000000002,
       "constituentCount": 50
     },
     {
@@ -288,7 +288,7 @@
     },
     {
       "date": "2026-11-19",
-      "volumeHands": 8647998.09,
+      "volumeHands": 8647998.090000002,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6656.999999999998,
@@ -296,7 +296,7 @@
     },
     {
       "date": "2026-11-20",
-      "volumeHands": 7725203.57,
+      "volumeHands": 7725203.569999999,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6433.780000000001,
@@ -304,7 +304,7 @@
     },
     {
       "date": "2026-11-23",
-      "volumeHands": 8019540.160000002,
+      "volumeHands": 8019540.160000001,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 6502.640000000002,
@@ -312,10 +312,10 @@
     },
     {
       "date": "2026-11-24",
-      "volumeHands": 7584752.779999999,
+      "volumeHands": 7584752.78,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6616.830000000002,
+      "closeSum": 6616.830000000001,
       "constituentCount": 50
     },
     {
@@ -323,15 +323,15 @@
       "volumeHands": 7306901.619999997,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6252.760000000001,
+      "closeSum": 6252.76,
       "constituentCount": 50
     },
     {
       "date": "2026-11-26",
-      "volumeHands": 6388788.66,
+      "volumeHands": 6388788.659999999,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 6174.719999999999,
+      "closeSum": 6174.72,
       "constituentCount": 50
     },
     {
@@ -339,7 +339,7 @@
       "volumeHands": 10724004.569999998,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7051.589999999999,
+      "closeSum": 7051.589999999998,
       "constituentCount": 50
     },
     {
@@ -347,7 +347,7 @@
       "volumeHands": 12338993.689999998,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7474.080000000002,
+      "closeSum": 7474.080000000004,
       "constituentCount": 50
     },
     {
@@ -355,12 +355,12 @@
       "volumeHands": 8231113.679999999,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7178.620000000001,
+      "closeSum": 7178.62,
       "constituentCount": 50
     },
     {
       "date": "2026-12-02",
-      "volumeHands": 7441567.619999998,
+      "volumeHands": 7441567.619999997,
       "amountYuan": 0.0,
       "amountCount": 0,
       "closeSum": 7304.830000000002,
@@ -379,7 +379,7 @@
       "volumeHands": 9514606.150000002,
       "amountYuan": 0.0,
       "amountCount": 0,
-      "closeSum": 7229.86,
+      "closeSum": 7229.860000000001,
       "constituentCount": 50
     },
     {
