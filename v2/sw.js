@@ -1,4 +1,4 @@
-const ASSET_VERSION = "20261214-history-markers";
+const ASSET_VERSION = "20261214-history-ux-v2";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",

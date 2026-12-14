@@ -50,7 +50,15 @@ function toSortTime(item) {
   return Number.isFinite(ts) ? ts : 0;
 }
 
-export function buildHoldingNameIndex(account = null, events = []) {
+function isValidFundName(name, code = "") {
+  const text = String(name || "").trim();
+  const normalizedCode = String(code || "").trim();
+  if (!text) return false;
+  if (normalizedCode && text === normalizedCode) return false;
+  return !/^[0-9]{6}$/.test(text);
+}
+
+export function buildHoldingNameIndex(account = null, events = [], fundNames = null) {
   const index = new Map();
 
   function upsert(raw) {
@@ -58,8 +66,16 @@ export function buildHoldingNameIndex(account = null, events = []) {
     const id = String(raw.id || "").trim();
     if (!id) return;
     const prev = index.get(id) || { name: "", code: "" };
-    const name = String(raw.name || "").trim() || prev.name;
     const code = String(raw.code || "").trim() || prev.code;
+    const rawName = String(raw.name || "").trim();
+    const cachedName = code && fundNames && typeof fundNames === "object" ? String(fundNames[code] || "").trim() : "";
+    const name = isValidFundName(cachedName, code)
+      ? cachedName
+      : isValidFundName(rawName, code)
+        ? rawName
+        : isValidFundName(prev.name, code)
+          ? prev.name
+          : "";
     index.set(id, { name, code });
   }
 
@@ -87,17 +103,23 @@ export function buildHoldingNameIndex(account = null, events = []) {
   return index;
 }
 
-function formatHoldingTitle(id, fallbackRaw, nameIndex) {
+function formatHoldingTitle(id, fallbackRaw, nameIndex, fundNames = null) {
   const indexed = id ? nameIndex.get(id) : null;
-  const name = String(fallbackRaw?.name || indexed?.name || "").trim();
   const code = String(fallbackRaw?.code || indexed?.code || "").trim();
-  if (name && code) return `${name} (${code})`;
-  return name || code || "未命名持仓";
+  const rawName = String(fallbackRaw?.name || "").trim();
+  const indexedName = String(indexed?.name || "").trim();
+  const cachedName = code && fundNames && typeof fundNames === "object" ? String(fundNames[code] || "").trim() : "";
+
+  if (isValidFundName(cachedName, code)) return cachedName;
+  if (isValidFundName(rawName, code)) return rawName;
+  if (isValidFundName(indexedName, code)) return indexedName;
+  return code || "未命名持仓";
 }
 
-export function extractHoldingChangesByDate(account = null, events = []) {
+export function extractHoldingChangesByDate(account = null, events = [], options = {}) {
+  const fundNames = options?.fundNames || null;
   const accountId = account?.id || "";
-  const nameIndex = buildHoldingNameIndex(account, events);
+  const nameIndex = buildHoldingNameIndex(account, events, fundNames);
   const byDate = new Map();
 
   function pushRecord(date, record) {
@@ -133,7 +155,7 @@ export function extractHoldingChangesByDate(account = null, events = []) {
 
     if (action === "ADD" || action === "RESTORE") {
       const holding = event?.payload?.holding || {};
-      const title = formatHoldingTitle(String(event?.payload?.holdingId || holding.id || ""), holding, nameIndex);
+      const title = formatHoldingTitle(String(event?.payload?.holdingId || holding.id || ""), holding, nameIndex, fundNames);
       const manualAmt = parseNumberSafe(holding.manualAmount);
       const units = parseNumberSafe(holding.units);
       const detail = Number.isFinite(manualAmt)
@@ -153,7 +175,7 @@ export function extractHoldingChangesByDate(account = null, events = []) {
 
     if (action === "DELETE") {
       const holding = event?.payload?.holding || {};
-      const title = formatHoldingTitle(String(event?.payload?.holdingId || holding.id || ""), holding, nameIndex);
+      const title = formatHoldingTitle(String(event?.payload?.holdingId || holding.id || ""), holding, nameIndex, fundNames);
       const manualAmt = parseNumberSafe(holding.manualAmount);
       const units = parseNumberSafe(holding.units);
       const detail = Number.isFinite(manualAmt)
@@ -175,7 +197,7 @@ export function extractHoldingChangesByDate(account = null, events = []) {
       const holdingId = String(event?.payload?.holdingId || "").trim();
       const before = event?.payload?.before || {};
       const after = event?.payload?.after || {};
-      const title = formatHoldingTitle(holdingId, { ...before, ...after }, nameIndex);
+      const title = formatHoldingTitle(holdingId, { ...before, ...after }, nameIndex, fundNames);
       const parts = [];
       let isShareOrFlow = false;
 
@@ -240,9 +262,10 @@ export function buildHistoryTimelineRows({
   dailyNavRows = [],
   filter = "all",
   displayCurrency = "CNY",
+  fundNames = null,
 } = {}) {
   const accountId = account?.id || "";
-  const changesByDate = extractHoldingChangesByDate(account, events);
+  const changesByDate = extractHoldingChangesByDate(account, events, { fundNames });
   const snapshotsByDate = new Map();
 
   const relevantEvents = (Array.isArray(events) ? events : []).filter(

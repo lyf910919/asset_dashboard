@@ -19,7 +19,7 @@ import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=202
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
 import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
-import { buildHistoryTimelineRows, extractHoldingChangesByDate } from "./lib/history-log.js?v=20261214-history-markers";
+import { buildHistoryTimelineRows, extractHoldingChangesByDate } from "./lib/history-log.js?v=20261214-history-ux-v2";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -2095,6 +2095,17 @@ async function exportDailyNavCsv() {
   setVaultStatus("每日净值 CSV 已导出", "good");
 }
 
+function collectResolvedFundNameMap() {
+  const merged = { ...readFundNameCache() };
+  state.quoteMap.forEach((quote, code) => {
+    const liveName = String(quote?.data?.name || "").trim();
+    if (/^[0-9]{6}$/.test(code) && isValidResolvedFundName(liveName, code)) {
+      merged[code] = liveName;
+    }
+  });
+  return merged;
+}
+
 function syncHistoryFilterButtons() {
   const current = state.historyRecordsFilter === "changes" || state.historyRecordsFilter === "snapshots" ? state.historyRecordsFilter : "all";
   el.historyFilterButtons.forEach((button) => {
@@ -2126,12 +2137,14 @@ async function renderHistoryRecordsList() {
   const [events, dailyNavRows] = await Promise.all([getAllEvents(account.id), getDailyNavRows(account.id)]);
   if (renderToken !== state.historyRecordsRenderToken) return;
 
+  const fundNames = collectResolvedFundNameMap();
   const { rows, counts } = buildHistoryTimelineRows({
     account,
     events,
     dailyNavRows,
     filter: state.historyRecordsFilter,
     displayCurrency: getDisplayCurrencyCode(),
+    fundNames,
   });
 
   el.historyRecordsSummary.textContent =
@@ -2236,7 +2249,8 @@ async function previewHistoryReplay() {
   }
 
   const [replay, events] = await Promise.all([reconstructHoldingsAtDate(account.id, date), getAllEvents(account.id)]);
-  const dayChanges = extractHoldingChangesByDate(account, events).get(date) || [];
+  const fundNames = collectResolvedFundNameMap();
+  const dayChanges = extractHoldingChangesByDate(account, events, { fundNames }).get(date) || [];
 
   if (!replay) {
     if (dayChanges.length > 0) {
@@ -2253,11 +2267,16 @@ async function previewHistoryReplay() {
 
   const priceCount = Object.keys(replay.prices || {}).length;
   const holdingLines = replay.holdings.map((holding) => {
-    const label = `${holding.name || holding.code || "未命名"}${holding.code ? ` (${holding.code})` : ""}`;
+    const code = String(holding.code || "").trim();
+    const resolvedName = isValidResolvedFundName(holding.name, code)
+      ? holding.name
+      : isValidResolvedFundName(fundNames[code], code)
+        ? fundNames[code]
+        : code || "未命名";
     const valueDesc = Number.isFinite(Number(holding.manualAmount)) && holding.manualAmount !== null
       ? `手工金额 ${formatMoney(Number(holding.manualAmount))}`
       : `份额 ${formatUnits(holding.units)}`;
-    return `  - ${label}：${valueDesc}`;
+    return `  - ${resolvedName}：${valueDesc}`;
   });
 
   const lines = [
@@ -6473,20 +6492,101 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
   renderPerformancePointDetail(selectedLinePoint.point, metricMode);
 }
 
-function handlePerformanceChartClick(event) {
+function selectPerformancePointByClientX(clientX) {
   const model = state.performanceChartModel;
-  if (!model?.linePoints?.length || !el.performanceChart) return;
+  if (!model?.linePoints?.length || !el.performanceChart || !Number.isFinite(clientX)) return;
 
   const rect = el.performanceChart.getBoundingClientRect();
-  const clickX = event.clientX - rect.left;
+  const x = clientX - rect.left;
   const nearest = model.linePoints.reduce((best, point) => {
     if (!best) return point;
-    return Math.abs(point.x - clickX) < Math.abs(best.x - clickX) ? point : best;
+    return Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best;
   }, null);
   if (!nearest?.point?.date) return;
+  if (nearest.point.date === state.performanceSelectedPointDate) return;
 
   state.performanceSelectedPointDate = nearest.point.date;
   drawPerformanceChart(model.report, model.metricMode);
+}
+
+function handlePerformanceChartClick(event) {
+  selectPerformancePointByClientX(event.clientX);
+}
+
+function bindPerformanceChartScrubbing() {
+  const canvas = el.performanceChart;
+  if (!canvas) return;
+
+  let activePointerId = null;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchScrubbing = false;
+
+  canvas.addEventListener("click", handlePerformanceChartClick);
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch") return;
+    activePointerId = event.pointerId;
+    canvas.setPointerCapture?.(event.pointerId);
+    selectPerformancePointByClientX(event.clientX);
+  });
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return;
+    if (activePointerId !== event.pointerId) return;
+    selectPerformancePointByClientX(event.clientX);
+  });
+
+  const endPointer = (event) => {
+    if (activePointerId !== event.pointerId) return;
+    activePointerId = null;
+    if (canvas.hasPointerCapture?.(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+
+  canvas.addEventListener(
+    "touchstart",
+    (event) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+      touchScrubbing = false;
+      selectPerformancePointByClientX(touch.clientX);
+    },
+    { passive: true },
+  );
+
+  canvas.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const dx = Math.abs(touch.clientX - touchStartX);
+      const dy = Math.abs(touch.clientY - touchStartY);
+      if (!touchScrubbing) {
+        if (dx >= 4 && dx >= dy) {
+          touchScrubbing = true;
+        } else if (dy > dx + 6) {
+          return;
+        }
+      }
+      if (touchScrubbing && event.cancelable) {
+        event.preventDefault();
+      }
+      selectPerformancePointByClientX(touch.clientX);
+    },
+    { passive: false },
+  );
+
+  const endTouch = () => {
+    touchScrubbing = false;
+  };
+  canvas.addEventListener("touchend", endTouch, { passive: true });
+  canvas.addEventListener("touchcancel", endTouch, { passive: true });
 }
 
 function clearPerformancePanel(message = "解锁后可查看收益率曲线。", level = "normal") {
@@ -6622,7 +6722,9 @@ async function renderPerformanceOnly() {
   const rawEvents = await getAllEvents(account.id);
   const events = buildPerformanceEventsForAccount(rawEvents, account.id);
   if (renderToken !== state.performanceRenderToken) return;
-  state.performanceChangesByDate = extractHoldingChangesByDate(account, events);
+  state.performanceChangesByDate = extractHoldingChangesByDate(account, events, {
+    fundNames: collectResolvedFundNameMap(),
+  });
 
   const catalog = buildPerformanceScopeCatalog({ account, events });
   syncPerformanceScopeTargetOptions(catalog);
@@ -7968,7 +8070,7 @@ function bindEvents() {
     });
   });
 
-  el.performanceChart?.addEventListener("click", handlePerformanceChartClick);
+  bindPerformanceChartScrubbing();
 
   el.viewSort.addEventListener("change", () => {
     if (!state.unlocked) return;

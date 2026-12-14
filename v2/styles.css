@@ -202,7 +202,9 @@ body.modal-open {
   min-height: 320px;
   display: block;
   cursor: crosshair;
-  touch-action: manipulation;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .performance-chart-legend {
@@ -275,8 +277,10 @@ body.modal-open {
 .performance-point-change-row {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--text);
+  white-space: normal;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -1653,8 +1657,10 @@ input:not([type="checkbox"]):not([type="radio"]):focus {
 .history-record-change-line {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--text, #163038);
+  white-space: normal;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 

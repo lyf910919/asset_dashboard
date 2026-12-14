@@ -5,9 +5,14 @@ const account = {
   id: "acc-1",
   name: "海外长钱",
   holdings: [
-    { id: "h1", code: "018738", name: "博时标普500ETF联接E", units: 12000 },
-    { id: "h2", code: "040046", name: "华安纳斯达克100ETF联接A", units: 2000, deleted: true },
+    { id: "h1", code: "018738", name: "", units: 12000 },
+    { id: "h2", code: "040046", name: "华安纳斯达克100ETF联接(QDII)A", units: 2000, deleted: true },
   ],
+};
+
+const fundNames = {
+  "018738": "博时标普500ETF联接E(人民币)",
+  "040046": "华安纳斯达克100ETF联接(QDII)A",
 };
 
 const events = [
@@ -83,16 +88,20 @@ const dailyNavRows = [
   { accountId: "acc-1", date: "2026-11-30", totalAsset: 414122.43, holdingCount: 1, displayCurrency: "CNY", timestamp: "2026-11-30T08:30:00.000Z" },
 ];
 
-// 1. extractHoldingChangesByDate
-const changesMap = extractHoldingChangesByDate(account, events);
+// 1. extractHoldingChangesByDate (full fund name without fund code)
+const changesMap = extractHoldingChangesByDate(account, events, { fundNames });
 assert.equal(changesMap.has("2026-12-04"), false, "cosmetic sortOrder update should be ignored");
 assert.equal(changesMap.get("2026-12-03").length, 1);
+assert.equal(changesMap.get("2026-12-03")[0].label, "博时标普500ETF联接E(人民币)");
+assert.doesNotMatch(changesMap.get("2026-12-03")[0].label, /018738/);
 assert.match(changesMap.get("2026-12-03")[0].summary, /10,000 → 12,000 \(\+2,000\)/);
+assert.equal(changesMap.get("2026-12-05")[0].label, "华安纳斯达克100ETF联接(QDII)A");
+assert.doesNotMatch(changesMap.get("2026-12-05")[0].label, /040046/);
 assert.match(changesMap.get("2026-12-05")[0].summary, /移入归档/);
 assert.match(changesMap.get("2026-10-15")[0].summary, /净转入 \+¥10,000\.00/);
 
 // 2. buildHistoryTimelineRows
-const allTimeline = buildHistoryTimelineRows({ account, events, dailyNavRows, filter: "all" });
+const allTimeline = buildHistoryTimelineRows({ account, events, dailyNavRows, filter: "all", fundNames });
 assert.deepEqual(
   allTimeline.rows.map((r) => r.date),
   ["2026-12-05", "2026-12-03", "2026-11-30", "2026-10-15"],
