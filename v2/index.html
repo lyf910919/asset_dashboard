@@ -6,7 +6,7 @@
     <title>资产看板</title>
     <meta name="theme-color" content="#f3f5f4" />
     <link rel="manifest" href="./manifest.webmanifest?v=20261118-dashboard-r2" />
-    <link rel="stylesheet" href="./styles.css?v=20261208-batch-import" />
+    <link rel="stylesheet" href="./styles.css?v=20261214-history-markers" />
     <link rel="stylesheet" href="./workspace.css?v=20261118-dashboard-r2" />
   </head>
   <body class="workspace assets-page">
@@ -284,6 +284,11 @@
             <div class="performance-chart-wrap">
               <canvas id="performance-chart" width="760" height="340" aria-label="收益率曲线"></canvas>
             </div>
+            <div id="performance-chart-legend" class="performance-chart-legend" hidden>
+              <span class="performance-legend-item"><i class="performance-legend-dot is-line" aria-hidden="true"></i>收益曲线</span>
+              <span class="performance-legend-item"><i class="performance-legend-dot is-change" aria-hidden="true"></i><span id="performance-change-count">份额变动日（0 个）</span></span>
+              <span class="performance-legend-item"><i class="performance-legend-dot is-selected" aria-hidden="true"></i>当前选中</span>
+            </div>
             <div id="performance-point-detail" class="performance-point-detail" hidden></div>
 
             <div class="performance-meta-grid">
@@ -389,6 +394,20 @@
                 <button id="history-replay-btn" class="btn btn-lite" type="button">回放仓位</button>
               </div>
               <pre id="history-replay-output" class="history-replay-output">解锁后可查看历史回放摘要。</pre>
+              <div class="history-records-block">
+                <div class="history-records-head">
+                  <div>
+                    <p class="quote-debug-title">操作与快照记录</p>
+                    <p id="history-records-summary" class="quote-debug-summary">解锁后按时间倒序列出份额变动与净值快照日期。</p>
+                  </div>
+                  <div class="history-filter-switch" role="group" aria-label="历史记录筛选">
+                    <button type="button" class="history-filter-btn is-active" data-history-filter="all">全部</button>
+                    <button type="button" class="history-filter-btn" data-history-filter="changes">份额变动</button>
+                    <button type="button" class="history-filter-btn" data-history-filter="snapshots">净值快照</button>
+                  </div>
+                </div>
+                <div id="history-records-list" class="history-records-list"></div>
+              </div>
               <div class="history-preview-tools">
                 <div>
                   <p class="quote-debug-title">收益曲线演示</p>
@@ -657,10 +676,10 @@
       </article>
     </template>
 
-    <script src="./app.js?v=20261208-batch-import" type="module"></script>
+    <script src="./app.js?v=20261214-history-markers" type="module"></script>
     <script>
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("./sw.js?v=20261208-batch-import").catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=20261214-history-markers").catch(() => {});
       }
     </script>
   </body>

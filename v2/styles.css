@@ -205,14 +205,79 @@ body.modal-open {
   touch-action: manipulation;
 }
 
+.performance-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.performance-chart-legend[hidden] {
+  display: none;
+}
+
+.performance-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.performance-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.performance-legend-dot.is-line {
+  background: #2b8fb8;
+}
+
+.performance-legend-dot.is-change {
+  background: #d97706;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(217, 119, 6, 0.35);
+}
+
+.performance-legend-dot.is-selected {
+  background: #805739;
+}
+
 .performance-point-detail {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.72);
+}
+
+.performance-point-changes {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed #d9e4ea;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.performance-point-changes-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9a5410;
+}
+
+.performance-point-change-row {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .performance-point-detail[hidden] {
@@ -1453,6 +1518,144 @@ input:not([type="checkbox"]):not([type="radio"]):focus {
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.history-records-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e4edf1;
+}
+
+.history-records-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-filter-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eef4f6;
+}
+
+.history-filter-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.history-filter-btn.is-active {
+  background: #fff;
+  color: var(--ink, #163038);
+  box-shadow: 0 1px 2px rgba(16, 33, 41, 0.08);
+}
+
+.history-records-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.history-record-empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.history-record-item {
+  border: 1px solid #e2ecef;
+  border-radius: 9px;
+  background: #fff;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.history-record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-record-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.history-record-date {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink, #163038);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-record-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.history-record-tag.is-change {
+  background: #fef3e2;
+  color: #a6540b;
+}
+
+.history-record-tag.is-snapshot {
+  background: #e5f2f7;
+  color: #1c627e;
+}
+
+.history-record-replay-btn {
+  border: 1px solid #d4e3e9;
+  background: #f7fbfc;
+  color: #265d72;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.history-record-snap {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.history-record-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+  border-top: 1px dashed #e6eff2;
+}
+
+.history-record-change-line {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text, #163038);
+  overflow-wrap: anywhere;
 }
 
 .history-preview-tools {

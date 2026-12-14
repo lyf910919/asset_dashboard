@@ -1,14 +1,15 @@
-const ASSET_VERSION = "20261208-batch-import";
+const ASSET_VERSION = "20261214-history-markers";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",
   "./index.html",
-  `./styles.css?v=20261208-batch-import`,
+  `./styles.css?v=${ASSET_VERSION}`,
   "./workspace.css?v=20261203-basis",
   `./app.js?v=${ASSET_VERSION}`,
   "./lib/storage.js?v=20260730-hkdiv-watch",
   `./lib/market.js?v=20261203-fundname`,
-  `./lib/batch-import.js?v=${ASSET_VERSION}`,
+  `./lib/batch-import.js?v=20261208-batch-import`,
+  `./lib/history-log.js?v=${ASSET_VERSION}`,
   "./lib/gist.js?v=20260730-hkdiv-watch",
   "./lib/performance.js?v=20260730-hkdiv-watch",
   "./icon.svg",

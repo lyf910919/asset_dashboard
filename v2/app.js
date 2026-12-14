@@ -19,6 +19,7 @@ import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=202
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
 import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
+import { buildHistoryTimelineRows, extractHoldingChangesByDate } from "./lib/history-log.js?v=20261214-history-markers";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -287,6 +288,9 @@ const el = {
   historyReplayDateInput: document.querySelector("#history-replay-date-input"),
   historyReplayBtn: document.querySelector("#history-replay-btn"),
   historyReplayOutput: document.querySelector("#history-replay-output"),
+  historyRecordsSummary: document.querySelector("#history-records-summary"),
+  historyRecordsList: document.querySelector("#history-records-list"),
+  historyFilterButtons: [...document.querySelectorAll("[data-history-filter]")],
   performancePresetButtons: [...document.querySelectorAll("[data-performance-preset]")],
   performanceStartDateInput: document.querySelector("#performance-start-date-input"),
   performanceEndDateInput: document.querySelector("#performance-end-date-input"),
@@ -294,6 +298,8 @@ const el = {
   performanceScopeTarget: document.querySelector("#performance-scope-target"),
   performanceMetricButtons: [...document.querySelectorAll("[data-performance-metric]")],
   performanceChart: document.querySelector("#performance-chart"),
+  performanceChartLegend: document.querySelector("#performance-chart-legend"),
+  performanceChangeCount: document.querySelector("#performance-change-count"),
   performancePointDetail: document.querySelector("#performance-point-detail"),
   performanceStatus: document.querySelector("#performance-status"),
   performanceTotalReturn: document.querySelector("#performance-total-return"),
@@ -324,6 +330,9 @@ const state = {
   performanceRenderToken: 0,
   performanceSelectedPointDate: "",
   performanceChartModel: null,
+  performanceChangesByDate: new Map(),
+  historyRecordsFilter: "all",
+  historyRecordsRenderToken: 0,
   autoTimer: null,
   persistTimer: null,
   syncTimer: null,
@@ -1511,6 +1520,9 @@ async function emitHistoryChange(action, payload, accountId = getActiveAccount()
       ...cloneForHistory(payload),
     },
   });
+  if (state.unlocked && accountId === getActiveAccount()?.id) {
+    void renderHistoryRecordsList();
+  }
 }
 
 async function emitFullSnapshot(accountId = getActiveAccount()?.id) {
@@ -1588,6 +1600,7 @@ async function recordPriceSnapshotAndDailyNav(activeHoldings, snapshot) {
     fxSnapshot: cloneForHistory(state.fxSnapshot?.rates || {}),
     timestamp,
   });
+  void renderHistoryRecordsList();
 }
 
 async function exportHistoryEventsJson() {
@@ -2082,6 +2095,133 @@ async function exportDailyNavCsv() {
   setVaultStatus("每日净值 CSV 已导出", "good");
 }
 
+function syncHistoryFilterButtons() {
+  const current = state.historyRecordsFilter === "changes" || state.historyRecordsFilter === "snapshots" ? state.historyRecordsFilter : "all";
+  el.historyFilterButtons.forEach((button) => {
+    const active = button.dataset.historyFilter === current;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = !state.unlocked;
+  });
+}
+
+async function renderHistoryRecordsList() {
+  if (!el.historyRecordsList || !el.historyRecordsSummary) return;
+  const renderToken = ++state.historyRecordsRenderToken;
+  syncHistoryFilterButtons();
+
+  if (!state.unlocked || !state.vault) {
+    el.historyRecordsSummary.textContent = "解锁后按时间倒序列出份额变动与净值快照日期。";
+    el.historyRecordsList.innerHTML = "";
+    return;
+  }
+
+  const account = getActiveAccount();
+  if (!account) {
+    el.historyRecordsSummary.textContent = "当前没有可用账户。";
+    el.historyRecordsList.innerHTML = "";
+    return;
+  }
+
+  const [events, dailyNavRows] = await Promise.all([getAllEvents(account.id), getDailyNavRows(account.id)]);
+  if (renderToken !== state.historyRecordsRenderToken) return;
+
+  const { rows, counts } = buildHistoryTimelineRows({
+    account,
+    events,
+    dailyNavRows,
+    filter: state.historyRecordsFilter,
+    displayCurrency: getDisplayCurrencyCode(),
+  });
+
+  el.historyRecordsSummary.textContent =
+    counts.all > 0
+      ? `共 ${counts.all} 天记录（份额变动 ${counts.changes} 天 · 净值快照 ${counts.snapshots} 天）`
+      : "暂无历史记录，更新份额或刷新行情后会自动生成。";
+
+  el.historyRecordsList.innerHTML = "";
+  if (rows.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "history-record-empty";
+    empty.textContent =
+      state.historyRecordsFilter === "changes"
+        ? "暂无份额变动记录。"
+        : state.historyRecordsFilter === "snapshots"
+          ? "暂无净值快照记录。"
+          : "暂无历史记录。";
+    el.historyRecordsList.appendChild(empty);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  rows.forEach((row) => {
+    const card = document.createElement("article");
+    card.className = "history-record-item";
+
+    const top = document.createElement("div");
+    top.className = "history-record-top";
+
+    const dateWrap = document.createElement("div");
+    dateWrap.className = "history-record-date-wrap";
+
+    const dateEl = document.createElement("span");
+    dateEl.className = "history-record-date";
+    dateEl.textContent = row.date;
+    dateWrap.appendChild(dateEl);
+
+    if (row.hasChanges) {
+      const tag = document.createElement("span");
+      tag.className = "history-record-tag is-change";
+      tag.textContent = `份额变动 ${row.changes.length}`;
+      dateWrap.appendChild(tag);
+    }
+    if (row.hasSnapshot) {
+      const tag = document.createElement("span");
+      tag.className = "history-record-tag is-snapshot";
+      tag.textContent = "净值快照";
+      dateWrap.appendChild(tag);
+    }
+
+    const replayBtn = document.createElement("button");
+    replayBtn.type = "button";
+    replayBtn.className = "history-record-replay-btn";
+    replayBtn.textContent = "回放当日";
+    replayBtn.addEventListener("click", () => {
+      if (el.historyReplayDateInput) {
+        el.historyReplayDateInput.value = row.date;
+      }
+      previewHistoryReplay().catch((error) => setVaultStatus(`历史回放失败：${formatError(error)}`, "bad"));
+    });
+
+    top.append(dateWrap, replayBtn);
+    card.appendChild(top);
+
+    if (row.snapshotSummary) {
+      const snapEl = document.createElement("p");
+      snapEl.className = "history-record-snap";
+      snapEl.textContent = row.snapshotSummary;
+      card.appendChild(snapEl);
+    }
+
+    if (row.changes.length > 0) {
+      const changesWrap = document.createElement("div");
+      changesWrap.className = "history-record-changes";
+      row.changes.forEach((change) => {
+        const line = document.createElement("p");
+        line.className = "history-record-change-line";
+        const prefix = change.timeText ? `${change.timeText} · ` : "";
+        line.textContent = `${prefix}${change.label}：${change.summary}`;
+        changesWrap.appendChild(line);
+      });
+      card.appendChild(changesWrap);
+    }
+
+    fragment.appendChild(card);
+  });
+
+  el.historyRecordsList.appendChild(fragment);
+}
+
 async function previewHistoryReplay() {
   if (!state.unlocked) {
     setVaultStatus("请先解锁后再查看历史回放", "bad");
@@ -2095,23 +2235,51 @@ async function previewHistoryReplay() {
     return;
   }
 
-  const replay = await reconstructHoldingsAtDate(account.id, date);
+  const [replay, events] = await Promise.all([reconstructHoldingsAtDate(account.id, date), getAllEvents(account.id)]);
+  const dayChanges = extractHoldingChangesByDate(account, events).get(date) || [];
+
   if (!replay) {
+    if (dayChanges.length > 0) {
+      el.historyReplayOutput.textContent = [
+        `回放日期：${date}（当日尚无基线全量快照）`,
+        "当日份额变动：",
+        ...dayChanges.map((item) => `  - ${item.timeText ? `${item.timeText} ` : ""}${item.label}：${item.summary}`),
+      ].join("\n");
+      return;
+    }
     el.historyReplayOutput.textContent = "该日期之前还没有可用的全量基线快照。";
     return;
   }
 
-  const topHoldings = replay.holdings
-    .slice(0, 5)
-    .map((holding) => `${holding.name || holding.code || "未命名"} (${holding.code || "手工"})`)
-    .join("，");
+  const priceCount = Object.keys(replay.prices || {}).length;
+  const holdingLines = replay.holdings.map((holding) => {
+    const label = `${holding.name || holding.code || "未命名"}${holding.code ? ` (${holding.code})` : ""}`;
+    const valueDesc = Number.isFinite(Number(holding.manualAmount)) && holding.manualAmount !== null
+      ? `手工金额 ${formatMoney(Number(holding.manualAmount))}`
+      : `份额 ${formatUnits(holding.units)}`;
+    return `  - ${label}：${valueDesc}`;
+  });
 
-  el.historyReplayOutput.textContent = [
-    `基线日期：${replay.baselineDate || "--"}`,
-    `持仓数量：${replay.holdings.length}`,
-    `价格快照：${Object.keys(replay.prices || {}).length > 0 ? "有" : "无"}`,
-    topHoldings ? `示例持仓：${topHoldings}` : "示例持仓：无",
-  ].join("\n");
+  const lines = [
+    `回放日期：${date}（基线快照：${replay.baselineDate || "--"}）`,
+    `持仓数量：${replay.holdings.length} ｜ 价格快照：${priceCount > 0 ? `有（${priceCount} 只）` : "无"}`,
+  ];
+
+  if (dayChanges.length > 0) {
+    lines.push(`当日份额变动（${dayChanges.length} 条）：`);
+    dayChanges.forEach((item) => {
+      lines.push(`  * ${item.timeText ? `${item.timeText} ` : ""}${item.label}：${item.summary}`);
+    });
+  } else {
+    lines.push("当日份额变动：无");
+  }
+
+  if (holdingLines.length > 0) {
+    lines.push("当日持仓明细：");
+    lines.push(...holdingLines);
+  }
+
+  el.historyReplayOutput.textContent = lines.join("\n");
 }
 
 function addDaysToDateKey(dateKey, offset) {
@@ -2874,6 +3042,8 @@ function setActiveTab(tab) {
     renderPieOnly();
   } else if (isPerformance && state.unlocked) {
     void renderPerformanceOnly();
+  } else if (state.activeTab === "config" && state.unlocked) {
+    void renderHistoryRecordsList();
   }
 }
 
@@ -4068,6 +4238,7 @@ function updateLockUI() {
   if (el.exportDailyNavBtn) el.exportDailyNavBtn.disabled = !state.unlocked;
   if (el.historyReplayDateInput) el.historyReplayDateInput.disabled = !state.unlocked;
   if (el.historyReplayBtn) el.historyReplayBtn.disabled = !state.unlocked;
+  syncHistoryFilterButtons();
   el.addRowBtn.disabled = !state.unlocked;
   el.addHoldingQuickBtn.disabled = !state.unlocked;
   if (el.batchImportBtn) el.batchImportBtn.disabled = !state.unlocked;
@@ -6043,6 +6214,9 @@ function clearPerformancePointDetail() {
   if (!el.performancePointDetail) return;
   el.performancePointDetail.hidden = true;
   el.performancePointDetail.innerHTML = "";
+  if (el.performanceChartLegend) {
+    el.performanceChartLegend.hidden = true;
+  }
 }
 
 function appendPerformancePointItem(fragment, label, value) {
@@ -6059,6 +6233,26 @@ function appendPerformancePointItem(fragment, label, value) {
 
   item.append(labelEl, valueEl);
   fragment.appendChild(item);
+}
+
+function isPerformanceChangePoint(point, changesByDate = state.performanceChangesByDate) {
+  if (!point) return false;
+  const inflow = Number(point.inflow || 0);
+  const outflow = Number(point.outflow || 0);
+  if (inflow > 1e-6 || outflow > 1e-6) return true;
+  const dayChanges = changesByDate?.get?.(point.date);
+  return Array.isArray(dayChanges) && dayChanges.length > 0;
+}
+
+function formatPerformanceDayFlow(point) {
+  const inflow = Number(point?.inflow || 0);
+  const outflow = Number(point?.outflow || 0);
+  const net = inflow - outflow;
+  if (inflow <= 1e-6 && outflow <= 1e-6) return "无变动";
+  if (inflow > 1e-6 && outflow > 1e-6) {
+    return `${formatSignedMoney(net)}（入 ${formatCompactMoney(inflow)} / 出 ${formatCompactMoney(outflow)}）`;
+  }
+  return formatSignedMoney(net);
 }
 
 function renderPerformancePointDetail(point, metricMode = normalizePerformanceMetricMode(state.performanceMetricMode)) {
@@ -6078,6 +6272,28 @@ function renderPerformancePointDetail(point, metricMode = normalizePerformanceMe
   appendPerformancePointItem(fragment, secondaryLabel, secondaryValue);
   appendPerformancePointItem(fragment, "当日收益", Number.isFinite(point.dailyReturn) ? formatReturnRatio(point.dailyReturn, 2) : "--");
   appendPerformancePointItem(fragment, "当日市值", formatMoney(point.marketValue));
+  appendPerformancePointItem(fragment, "当日净流入", formatPerformanceDayFlow(point));
+
+  const dayChanges = state.performanceChangesByDate?.get?.(point.date) || [];
+  if (dayChanges.length > 0) {
+    const changesBox = document.createElement("div");
+    changesBox.className = "performance-point-changes";
+
+    const titleEl = document.createElement("p");
+    titleEl.className = "performance-point-changes-title";
+    titleEl.textContent = `当日份额 / 现金流变动（${dayChanges.length} 条）`;
+    changesBox.appendChild(titleEl);
+
+    dayChanges.forEach((change) => {
+      const rowEl = document.createElement("p");
+      rowEl.className = "performance-point-change-row";
+      const prefix = change.timeText ? `${change.timeText} · ` : "";
+      rowEl.textContent = `${prefix}${change.label}：${change.summary}`;
+      changesBox.appendChild(rowEl);
+    });
+
+    fragment.appendChild(changesBox);
+  }
 
   el.performancePointDetail.innerHTML = "";
   el.performancePointDetail.appendChild(fragment);
@@ -6206,6 +6422,26 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 2;
   ctx.stroke();
+
+  const changeLinePoints = linePoints.filter((lp) => isPerformanceChangePoint(lp.point));
+  changeLinePoints.forEach((lp) => {
+    const netFlow = Number(lp.point.inflow || 0) - Number(lp.point.outflow || 0);
+    const fillColor = netFlow < -1e-6 ? "#c2410c" : netFlow > 1e-6 ? "#d97706" : "#6d578a";
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+
+  if (el.performanceChartLegend) {
+    el.performanceChartLegend.hidden = false;
+  }
+  if (el.performanceChangeCount) {
+    el.performanceChangeCount.textContent = `份额变动日（${changeLinePoints.length} 个）`;
+  }
 
   ctx.save();
   ctx.strokeStyle = "rgba(128, 87, 57, 0.38)";
@@ -6386,6 +6622,7 @@ async function renderPerformanceOnly() {
   const rawEvents = await getAllEvents(account.id);
   const events = buildPerformanceEventsForAccount(rawEvents, account.id);
   if (renderToken !== state.performanceRenderToken) return;
+  state.performanceChangesByDate = extractHoldingChangesByDate(account, events);
 
   const catalog = buildPerformanceScopeCatalog({ account, events });
   syncPerformanceScopeTargetOptions(catalog);
@@ -6669,6 +6906,7 @@ function renderAllPanels() {
     clearTargetPieSection("请先解锁持仓库后查看目标分布");
     renderQuoteDebugPanel();
     clearPerformancePanel("请先解锁持仓库后查看收益率曲线");
+    void renderHistoryRecordsList();
     return;
   }
 
@@ -6686,6 +6924,7 @@ function renderAllPanels() {
   }
   renderConfigTab(active, snapshot);
   renderQuoteDebugPanel();
+  void renderHistoryRecordsList();
 }
 
 function updateRefreshIntervalInVault(value) {
@@ -7650,6 +7889,13 @@ function bindEvents() {
 
   el.historyReplayBtn?.addEventListener("click", () => {
     previewHistoryReplay().catch((error) => setVaultStatus(`历史回放失败：${formatError(error)}`, "bad"));
+  });
+
+  el.historyFilterButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      state.historyRecordsFilter = button.dataset.historyFilter || "all";
+      void renderHistoryRecordsList();
+    });
   });
 
   el.seedPreviewHistoryBtn?.addEventListener("click", () => {
