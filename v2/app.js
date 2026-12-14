@@ -19,7 +19,7 @@ import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=202
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
 import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
-import { buildHistoryTimelineRows, extractHoldingChangesByDate } from "./lib/history-log.js?v=20261214-history-ux-v2";
+import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261214-change-table";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -2106,6 +2106,106 @@ function collectResolvedFundNameMap() {
   return merged;
 }
 
+function collectLivePriceBook() {
+  const book = {};
+  state.quoteMap.forEach((quote, code) => {
+    if (!/^[0-9]{6}$/.test(code) || !quote?.ok || !quote.data) return;
+    book[code] = {
+      price: Number.isFinite(Number(quote.data.price)) ? Number(quote.data.price) : null,
+      nav: Number.isFinite(Number(quote.data.nav)) ? Number(quote.data.nav) : null,
+      currency: quote.data.currency || null,
+      currencyLabel: quote.data.currencyLabel || null,
+    };
+  });
+  return book;
+}
+
+function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCode()) {
+  const wrap = document.createElement("div");
+  wrap.className = "change-detail-table-wrap";
+
+  const table = document.createElement("table");
+  table.className = "change-detail-table";
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  ["时间", "基金名称", "变动前份额", "变动后份额", "变动金额"].forEach((col, idx) => {
+    const th = document.createElement("th");
+    th.textContent = col;
+    if (idx >= 2) th.className = "is-num";
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  records.forEach((change) => {
+    const tr = document.createElement("tr");
+
+    const tdTime = document.createElement("td");
+    tdTime.className = "is-time";
+    tdTime.textContent = change.timeText || "--";
+
+    const tdName = document.createElement("td");
+    tdName.className = "is-name";
+    tdName.textContent = change.label || "未命名持仓";
+
+    const tdBefore = document.createElement("td");
+    tdBefore.className = "is-num";
+    tdBefore.textContent = change.beforeUnitsText ?? "--";
+
+    const tdAfter = document.createElement("td");
+    tdAfter.className = "is-num";
+    tdAfter.textContent = change.afterUnitsText ?? "--";
+
+    const tdAmount = document.createElement("td");
+    tdAmount.className = "is-num is-amount";
+    if (Number.isFinite(change.changeAmount)) {
+      if (change.changeAmount > 0.005) tdAmount.classList.add("is-up");
+      else if (change.changeAmount < -0.005) tdAmount.classList.add("is-down");
+    }
+    tdAmount.textContent = change.changeAmountText ?? "--";
+
+    tr.append(tdTime, tdName, tdBefore, tdAfter, tdAmount);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+
+  const summary = summarizeChangeRecords(records, displayCurrency);
+  const tfoot = document.createElement("tfoot");
+  const footRow = document.createElement("tr");
+
+  const tdSumLabel = document.createElement("td");
+  tdSumLabel.textContent = "汇总";
+
+  const tdSumCount = document.createElement("td");
+  tdSumCount.className = "is-name";
+  tdSumCount.textContent = `共 ${summary.totalCount} 笔`;
+
+  const tdSumBefore = document.createElement("td");
+  tdSumBefore.className = "is-num";
+  tdSumBefore.textContent = "--";
+
+  const tdSumAfter = document.createElement("td");
+  tdSumAfter.className = "is-num";
+  tdSumAfter.textContent = "--";
+
+  const tdSumAmount = document.createElement("td");
+  tdSumAmount.className = "is-num is-amount";
+  if (Number.isFinite(summary.totalAmount)) {
+    if (summary.totalAmount > 0.005) tdSumAmount.classList.add("is-up");
+    else if (summary.totalAmount < -0.005) tdSumAmount.classList.add("is-down");
+  }
+  tdSumAmount.textContent = summary.totalAmountText;
+
+  footRow.append(tdSumLabel, tdSumCount, tdSumBefore, tdSumAfter, tdSumAmount);
+  tfoot.appendChild(footRow);
+  table.appendChild(tfoot);
+
+  wrap.appendChild(table);
+  return wrap;
+}
+
 function syncHistoryFilterButtons() {
   const current = state.historyRecordsFilter === "changes" || state.historyRecordsFilter === "snapshots" ? state.historyRecordsFilter : "all";
   el.historyFilterButtons.forEach((button) => {
@@ -2138,13 +2238,16 @@ async function renderHistoryRecordsList() {
   if (renderToken !== state.historyRecordsRenderToken) return;
 
   const fundNames = collectResolvedFundNameMap();
+  const displayCurrency = getDisplayCurrencyCode();
   const { rows, counts } = buildHistoryTimelineRows({
     account,
     events,
     dailyNavRows,
     filter: state.historyRecordsFilter,
-    displayCurrency: getDisplayCurrencyCode(),
+    displayCurrency,
     fundNames,
+    livePrices: collectLivePriceBook(),
+    liveFx: state.fxSnapshot?.rates || null,
   });
 
   el.historyRecordsSummary.textContent =
@@ -2219,13 +2322,7 @@ async function renderHistoryRecordsList() {
     if (row.changes.length > 0) {
       const changesWrap = document.createElement("div");
       changesWrap.className = "history-record-changes";
-      row.changes.forEach((change) => {
-        const line = document.createElement("p");
-        line.className = "history-record-change-line";
-        const prefix = change.timeText ? `${change.timeText} · ` : "";
-        line.textContent = `${prefix}${change.label}：${change.summary}`;
-        changesWrap.appendChild(line);
-      });
+      changesWrap.appendChild(createChangeDetailTable(row.changes, displayCurrency));
       card.appendChild(changesWrap);
     }
 
@@ -2250,7 +2347,12 @@ async function previewHistoryReplay() {
 
   const [replay, events] = await Promise.all([reconstructHoldingsAtDate(account.id, date), getAllEvents(account.id)]);
   const fundNames = collectResolvedFundNameMap();
-  const dayChanges = extractHoldingChangesByDate(account, events, { fundNames }).get(date) || [];
+  const dayChanges = extractHoldingChangesByDate(account, events, {
+    fundNames,
+    livePrices: collectLivePriceBook(),
+    liveFx: state.fxSnapshot?.rates || null,
+    displayCurrency: getDisplayCurrencyCode(),
+  }).get(date) || [];
 
   if (!replay) {
     if (dayChanges.length > 0) {
@@ -6300,16 +6402,9 @@ function renderPerformancePointDetail(point, metricMode = normalizePerformanceMe
 
     const titleEl = document.createElement("p");
     titleEl.className = "performance-point-changes-title";
-    titleEl.textContent = `当日份额 / 现金流变动（${dayChanges.length} 条）`;
+    titleEl.textContent = `当日份额 / 现金流变动明细（${dayChanges.length} 笔）`;
     changesBox.appendChild(titleEl);
-
-    dayChanges.forEach((change) => {
-      const rowEl = document.createElement("p");
-      rowEl.className = "performance-point-change-row";
-      const prefix = change.timeText ? `${change.timeText} · ` : "";
-      rowEl.textContent = `${prefix}${change.label}：${change.summary}`;
-      changesBox.appendChild(rowEl);
-    });
+    changesBox.appendChild(createChangeDetailTable(dayChanges, getDisplayCurrencyCode()));
 
     fragment.appendChild(changesBox);
   }
@@ -6724,6 +6819,9 @@ async function renderPerformanceOnly() {
   if (renderToken !== state.performanceRenderToken) return;
   state.performanceChangesByDate = extractHoldingChangesByDate(account, events, {
     fundNames: collectResolvedFundNameMap(),
+    livePrices: collectLivePriceBook(),
+    liveFx: state.fxSnapshot?.rates || null,
+    displayCurrency: getDisplayCurrencyCode(),
   });
 
   const catalog = buildPerformanceScopeCatalog({ account, events });

@@ -284,6 +284,76 @@ body.modal-open {
   overflow-wrap: anywhere;
 }
 
+.change-detail-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid #e2ecef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.change-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 340px;
+}
+
+.change-detail-table th,
+.change-detail-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #edf3f6;
+  text-align: left;
+  vertical-align: top;
+}
+
+.change-detail-table thead th {
+  background: #f5f9fb;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.change-detail-table td.is-time {
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.change-detail-table td.is-name {
+  color: var(--text, #163038);
+  font-weight: 600;
+  min-width: 124px;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.change-detail-table th.is-num,
+.change-detail-table td.is-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.change-detail-table td.is-amount {
+  font-weight: 700;
+}
+
+.change-detail-table tbody tr:last-child td {
+  border-bottom: 1px solid #dce8ed;
+}
+
+.change-detail-table tfoot td {
+  background: #f4f9fa;
+  font-weight: 800;
+  color: var(--ink, #163038);
+  border-bottom: 0;
+}
+
 .performance-point-detail[hidden] {
   display: none;
 }
