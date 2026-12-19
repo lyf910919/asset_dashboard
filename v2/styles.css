@@ -189,8 +189,13 @@ body.modal-open {
   flex: 1 1 220px;
 }
 
-.performance-summary-grid {
+.summary-grid.performance-summary-grid {
   margin-top: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.performance-summary-grid .summary-card .value {
+  font-variant-numeric: tabular-nums;
 }
 
 .performance-chart-wrap {
@@ -249,7 +254,7 @@ body.modal-open {
 
 .performance-point-detail {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border);
@@ -2056,7 +2061,8 @@ body.is-locked #tab-config #gist-verify-btn {
 }
 
 @media (max-width: 1080px) {
-  .summary-grid {
+  .summary-grid,
+  .summary-grid.performance-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -2560,7 +2566,8 @@ body.is-locked #tab-config #gist-verify-btn {
     font-size: 12px;
   }
 
-  .summary-grid {
+  .summary-grid,
+  .summary-grid.performance-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
@@ -2573,8 +2580,8 @@ body.is-locked #tab-config #gist-verify-btn {
     font-size: 16px;
   }
 
-  .summary-card:nth-child(2),
-  .summary-card:nth-child(4) {
+  .summary-grid-bottom .summary-card:nth-child(2),
+  .summary-grid-bottom .summary-card:nth-child(4) {
     display: none;
   }
 

@@ -721,15 +721,26 @@ export function computePerformanceReport({
   }
 
   let nav = 1;
+  let cumulativePnl = 0;
   let previousValue = previousPoint?.marketValue ?? null;
   const points = inRangePoints.map((point, index) => {
     let dailyReturn = null;
+    let dailyPnl = null;
     if (Number.isFinite(previousValue)) {
       const denominator = previousValue + point.inflow;
       const numerator = point.marketValue + point.outflow;
+      const rawDailyPnl = numerator - denominator;
+      dailyPnl = Math.abs(rawDailyPnl) < 1e-9 ? 0 : rawDailyPnl;
       if (denominator > 0 && numerator >= 0) {
         dailyReturn = numerator / denominator - 1;
       }
+    }
+
+    if (Number.isFinite(dailyPnl)) {
+      cumulativePnl += dailyPnl;
+      if (Math.abs(cumulativePnl) < 1e-9) cumulativePnl = 0;
+    } else if (index === 0) {
+      cumulativePnl = 0;
     }
 
     if (Number.isFinite(dailyReturn) && dailyReturn > -1) {
@@ -743,17 +754,26 @@ export function computePerformanceReport({
     return {
       ...point,
       dailyReturn,
+      dailyPnl,
       nav,
       cumulativeReturn: nav - 1,
+      cumulativePnl,
     };
   });
 
   const startPoint = previousPoint || points[0];
   const endPoint = points[points.length - 1];
-  const totalInflow = points.reduce((sum, point) => sum + point.inflow, 0);
-  const totalOutflow = points.reduce((sum, point) => sum + point.outflow, 0);
-  const estimatedFlowCount = points.reduce((sum, point) => sum + point.estimatedFlowCount, 0);
-  const unresolvedFlowCount = points.reduce((sum, point) => sum + point.unresolvedFlowCount, 0);
+  const intervalFlowPoints = previousPoint ? points : points.slice(1);
+  const totalInflow = intervalFlowPoints.reduce((sum, point) => sum + point.inflow, 0);
+  const totalOutflow = intervalFlowPoints.reduce((sum, point) => sum + point.outflow, 0);
+  const netCashFlow = totalInflow - totalOutflow;
+  const rawTotalPnl =
+    Number.isFinite(startPoint?.marketValue) && Number.isFinite(endPoint?.marketValue)
+      ? endPoint.marketValue - startPoint.marketValue - netCashFlow
+      : endPoint?.cumulativePnl;
+  const totalPnl = Number.isFinite(rawTotalPnl) ? (Math.abs(rawTotalPnl) < 1e-9 ? 0 : rawTotalPnl) : null;
+  const estimatedFlowCount = intervalFlowPoints.reduce((sum, point) => sum + point.estimatedFlowCount, 0);
+  const unresolvedFlowCount = intervalFlowPoints.reduce((sum, point) => sum + point.unresolvedFlowCount, 0);
   const estimatedValueCount = points.reduce((sum, point) => sum + point.estimatedValueCount, 0);
   const missingValueCount = points.reduce((sum, point) => sum + point.missingValueCount, 0);
   const totalReturn = points[points.length - 1]?.cumulativeReturn ?? 0;
@@ -763,7 +783,7 @@ export function computePerformanceReport({
   if (Number.isFinite(startPoint?.marketValue) && startPoint.marketValue > 0) {
     xirrCashflows.push({ date: startPoint.date, amount: -startPoint.marketValue });
   }
-  points.forEach((point) => {
+  intervalFlowPoints.forEach((point) => {
     const amount = point.outflow - point.inflow;
     if (Number.isFinite(amount) && Math.abs(amount) > 1e-8) {
       xirrCashflows.push({ date: point.date, amount });
@@ -812,7 +832,8 @@ export function computePerformanceReport({
       endValue: Number.isFinite(endPoint?.marketValue) ? endPoint.marketValue : null,
       totalInflow,
       totalOutflow,
-      netCashFlow: totalInflow - totalOutflow,
+      netCashFlow,
+      totalPnl,
       totalReturn,
       annualizedTwr,
       xirr,

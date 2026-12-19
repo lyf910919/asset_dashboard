@@ -17,7 +17,7 @@ import {
 } from "./lib/storage.js?v=20260730-hkdiv-watch";
 import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=20261203-fundname";
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
-import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20260730-hkdiv-watch";
+import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261219-interval-pnl";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
 import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261214-change-table";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
@@ -44,7 +44,7 @@ const PIE_LEVEL_ORDER = ["class", "group", "fund"];
 const TARGET_SCOPE_ORDER = ["group", "fund"];
 const PERFORMANCE_PRESET_ORDER = ["3m", "6m", "ytd", "1y", "all", "custom"];
 const PERFORMANCE_SCOPE_TYPES = ["portfolio", "class", "group", "holding"];
-const PERFORMANCE_METRIC_MODES = ["nav", "return"];
+const PERFORMANCE_METRIC_MODES = ["nav", "return", "pnl"];
 const PERFORMANCE_PREVIEW_BACKUP_KEY = "qdii-performance-preview-history-backup-v1";
 const PERFORMANCE_PREVIEW_META_KEY = "qdii-performance-preview-history-meta-v1";
 const PERFORMANCE_PREVIEW_DAYS = 180;
@@ -303,7 +303,9 @@ const el = {
   performancePointDetail: document.querySelector("#performance-point-detail"),
   performanceStatus: document.querySelector("#performance-status"),
   performanceTotalReturn: document.querySelector("#performance-total-return"),
+  performanceTotalPnl: document.querySelector("#performance-total-pnl"),
   performanceXirr: document.querySelector("#performance-xirr"),
+  performanceStartValue: document.querySelector("#performance-start-value"),
   performanceEndValue: document.querySelector("#performance-end-value"),
   performanceNetFlow: document.querySelector("#performance-net-flow"),
   performanceRangeMeta: document.querySelector("#performance-range-meta"),
@@ -6285,7 +6287,11 @@ function setPerformanceStatus(text, level = "normal") {
   if (level === "bad") el.performanceStatus.classList.add("is-bad");
 }
 
-function setPerformanceValue(elm, value, { format = "text", currency = getDisplayCurrencyCode(), signed = false } = {}) {
+function setPerformanceValue(
+  elm,
+  value,
+  { format = "text", currency = getDisplayCurrencyCode(), signed = false, colored = signed || format === "percent" } = {},
+) {
   if (!elm) return;
   elm.classList.remove("is-up", "is-down");
   if (!Number.isFinite(value)) {
@@ -6301,8 +6307,10 @@ function setPerformanceValue(elm, value, { format = "text", currency = getDispla
     elm.textContent = String(value);
   }
 
-  if (value > 0 && (format === "money" || format === "percent")) elm.classList.add("is-up");
-  if (value < 0 && (format === "money" || format === "percent")) elm.classList.add("is-down");
+  if (colored && (format === "money" || format === "percent")) {
+    if (value > 0) elm.classList.add("is-up");
+    if (value < 0) elm.classList.add("is-down");
+  }
 }
 
 function drawEmptyPerformanceChart(message = "暂无收益率数据") {
@@ -6325,9 +6333,17 @@ function drawEmptyPerformanceChart(message = "暂无收益率数据") {
   ctx.fillText(message, cssWidth / 2, cssHeight / 2);
 }
 
+function getPerformancePointMetricValue(point, metricMode) {
+  if (!point) return Number.NaN;
+  if (metricMode === "return") return point.cumulativeReturn;
+  if (metricMode === "pnl") return point.cumulativePnl;
+  return point.nav;
+}
+
 function formatChartAxisValue(value, metricMode) {
   if (!Number.isFinite(value)) return "--";
   if (metricMode === "return") return formatReturnRatio(value, 1);
+  if (metricMode === "pnl") return formatSignedCompactMoney(value);
   return value.toFixed(3);
 }
 
@@ -6340,7 +6356,12 @@ function clearPerformancePointDetail() {
   }
 }
 
-function appendPerformancePointItem(fragment, label, value) {
+function resolveNumericTone(value) {
+  if (!Number.isFinite(value) || value === 0) return "";
+  return value > 0 ? "is-up" : "is-down";
+}
+
+function appendPerformancePointItem(fragment, label, value, tone = "") {
   const item = document.createElement("div");
   item.className = "performance-point-item";
 
@@ -6350,6 +6371,7 @@ function appendPerformancePointItem(fragment, label, value) {
 
   const valueEl = document.createElement("p");
   valueEl.className = "performance-point-value";
+  if (tone) valueEl.classList.add(tone);
   valueEl.textContent = value;
 
   item.append(labelEl, valueEl);
@@ -6382,16 +6404,33 @@ function renderPerformancePointDetail(point, metricMode = normalizePerformanceMe
     return;
   }
 
-  const primaryLabel = metricMode === "return" ? "累计收益率" : "净值";
-  const primaryValue = metricMode === "return" ? formatReturnRatio(point.cumulativeReturn, 2) : formatNumber(point.nav, 4);
-  const secondaryLabel = metricMode === "return" ? "净值" : "累计收益率";
-  const secondaryValue = metricMode === "return" ? formatNumber(point.nav, 4) : formatReturnRatio(point.cumulativeReturn, 2);
-
   const fragment = document.createDocumentFragment();
   appendPerformancePointItem(fragment, "日期", point.date || "--");
-  appendPerformancePointItem(fragment, primaryLabel, primaryValue);
-  appendPerformancePointItem(fragment, secondaryLabel, secondaryValue);
-  appendPerformancePointItem(fragment, "当日收益", Number.isFinite(point.dailyReturn) ? formatReturnRatio(point.dailyReturn, 2) : "--");
+  appendPerformancePointItem(fragment, "净值", formatNumber(point.nav, 4));
+  appendPerformancePointItem(
+    fragment,
+    "累计收益率",
+    formatReturnRatio(point.cumulativeReturn, 2),
+    resolveNumericTone(point.cumulativeReturn),
+  );
+  appendPerformancePointItem(
+    fragment,
+    "区间盈亏",
+    Number.isFinite(point.cumulativePnl) ? formatSignedMoney(point.cumulativePnl) : "--",
+    resolveNumericTone(point.cumulativePnl),
+  );
+  appendPerformancePointItem(
+    fragment,
+    "当日收益率",
+    Number.isFinite(point.dailyReturn) ? formatReturnRatio(point.dailyReturn, 2) : "--",
+    resolveNumericTone(point.dailyReturn),
+  );
+  appendPerformancePointItem(
+    fragment,
+    "当日盈亏",
+    Number.isFinite(point.dailyPnl) ? formatSignedMoney(point.dailyPnl) : "--",
+    resolveNumericTone(point.dailyPnl),
+  );
   appendPerformancePointItem(fragment, "当日市值", formatMoney(point.marketValue));
   appendPerformancePointItem(fragment, "当日净流入", formatPerformanceDayFlow(point));
 
@@ -6419,7 +6458,7 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
 
   const points = Array.isArray(report?.points) ? report.points : [];
   const values = points
-    .map((point) => (metricMode === "return" ? point.cumulativeReturn : point.nav))
+    .map((point) => getPerformancePointMetricValue(point, metricMode))
     .filter((value) => Number.isFinite(value));
   if (values.length === 0) {
     drawEmptyPerformanceChart("所选区间暂无可绘制的收益率数据");
@@ -6437,15 +6476,12 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssWidth, cssHeight);
 
-  const padding = { top: 18, right: 18, bottom: 34, left: 56 };
-  const innerWidth = cssWidth - padding.left - padding.right;
-  const innerHeight = cssHeight - padding.top - padding.bottom;
   const minX = new Date(`${points[0].date}T00:00:00`).getTime();
   const maxX = new Date(`${points[points.length - 1].date}T00:00:00`).getTime();
   let minY = Math.min(...values);
   let maxY = Math.max(...values);
   if (Math.abs(maxY - minY) < 1e-8) {
-    const pad = metricMode === "return" ? 0.01 : 0.02;
+    const pad = metricMode === "pnl" ? Math.max(100, Math.abs(maxY) * 0.1) : metricMode === "return" ? 0.01 : 0.02;
     minY -= pad;
     maxY += pad;
   } else {
@@ -6453,6 +6489,26 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
     minY -= pad;
     maxY += pad;
   }
+
+  ctx.font = '11px "Noto Sans SC", sans-serif';
+  const yTicks = Array.from({ length: 5 }, (_, index) => {
+    const ratio = index / 4;
+    const value = maxY - (maxY - minY) * ratio;
+    return {
+      ratio,
+      value,
+      label: formatChartAxisValue(value, metricMode),
+    };
+  });
+  const maxTickLabelWidth = yTicks.reduce((max, tick) => Math.max(max, ctx.measureText(tick.label).width), 0);
+  const padding = {
+    top: 18,
+    right: 18,
+    bottom: 34,
+    left: Math.min(Math.max(56, Math.ceil(maxTickLabelWidth) + 14), Math.max(72, Math.floor(cssWidth * 0.28))),
+  };
+  const innerWidth = cssWidth - padding.left - padding.right;
+  const innerHeight = cssHeight - padding.top - padding.bottom;
 
   function toCanvasX(dateKey) {
     if (maxX === minX) return padding.left + innerWidth / 2;
@@ -6466,29 +6522,43 @@ function drawPerformanceChart(report, metricMode = normalizePerformanceMetricMod
 
   ctx.strokeStyle = "#d9e4ea";
   ctx.lineWidth = 1;
-  for (let index = 0; index <= 4; index += 1) {
-    const ratio = index / 4;
-    const y = padding.top + innerHeight * ratio;
+  yTicks.forEach((tick) => {
+    const y = padding.top + innerHeight * tick.ratio;
     ctx.beginPath();
     ctx.moveTo(padding.left, y);
     ctx.lineTo(padding.left + innerWidth, y);
     ctx.stroke();
 
-    const value = maxY - (maxY - minY) * ratio;
     ctx.fillStyle = "#6b8592";
     ctx.font = '11px "Noto Sans SC", sans-serif';
     ctx.textAlign = "left";
-    ctx.fillText(formatChartAxisValue(value, metricMode), 8, y + 4);
+    ctx.fillText(tick.label, 8, y + 4);
+  });
+
+  if ((metricMode === "return" || metricMode === "pnl") && minY < 0 && maxY > 0) {
+    const zeroY = toCanvasY(0);
+    ctx.save();
+    ctx.strokeStyle = "rgba(107, 133, 146, 0.5)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, zeroY);
+    ctx.lineTo(padding.left + innerWidth, zeroY);
+    ctx.stroke();
+    ctx.restore();
   }
 
   const linePoints = points
-    .map((point, index) => ({
-      index,
-      point,
-      x: toCanvasX(point.date),
-      y: toCanvasY(metricMode === "return" ? point.cumulativeReturn : point.nav),
-      value: metricMode === "return" ? point.cumulativeReturn : point.nav,
-    }))
+    .map((point, index) => {
+      const value = getPerformancePointMetricValue(point, metricMode);
+      return {
+        index,
+        point,
+        x: toCanvasX(point.date),
+        y: toCanvasY(value),
+        value,
+      };
+    })
     .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
 
   if (linePoints.length === 0) {
@@ -6687,7 +6757,9 @@ function bindPerformanceChartScrubbing() {
 function clearPerformancePanel(message = "解锁后可查看收益率曲线。", level = "normal") {
   setPerformanceStatus(message, level);
   setPerformanceValue(el.performanceTotalReturn, Number.NaN);
+  setPerformanceValue(el.performanceTotalPnl, Number.NaN);
   setPerformanceValue(el.performanceXirr, Number.NaN);
+  setPerformanceValue(el.performanceStartValue, Number.NaN);
   setPerformanceValue(el.performanceEndValue, Number.NaN);
   setPerformanceValue(el.performanceNetFlow, Number.NaN);
   if (el.performanceRangeMeta) el.performanceRangeMeta.textContent = "--";
@@ -6857,15 +6929,20 @@ async function renderPerformanceOnly() {
 
   setPerformanceStatus("收益率曲线已更新", "good");
   setPerformanceValue(el.performanceTotalReturn, report.summary.totalReturn, { format: "percent" });
+  setPerformanceValue(el.performanceTotalPnl, report.summary.totalPnl, { format: "money", signed: true });
   setPerformanceValue(el.performanceXirr, report.summary.xirr, { format: "percent" });
-  setPerformanceValue(el.performanceEndValue, report.summary.endValue, { format: "money" });
   setPerformanceValue(el.performanceNetFlow, report.summary.netCashFlow, { format: "money", signed: true });
+  setPerformanceValue(el.performanceStartValue, report.summary.startValue, { format: "money", colored: false });
+  setPerformanceValue(el.performanceEndValue, report.summary.endValue, { format: "money", colored: false });
 
   if (el.performanceRangeMeta) {
     el.performanceRangeMeta.textContent = `${report.effectiveStartDate || start} 至 ${report.effectiveEndDate || end} · ${label} · ${report.summary.pointCount} 个观测点`;
   }
   if (el.performanceFormulaMeta) {
     const notes = [`时间加权净值曲线`, `累计收益率 ${formatReturnRatio(report.summary.totalReturn, 2)}`];
+    if (Number.isFinite(report.summary.totalPnl)) {
+      notes.push(`区间盈亏 ${formatSignedMoney(report.summary.totalPnl)}`);
+    }
     if (Number.isFinite(report.summary.xirr)) {
       notes.push(`年化 ${formatReturnRatio(report.summary.xirr, 2)}`);
     }
@@ -6877,7 +6954,7 @@ async function renderPerformanceOnly() {
     const fragment = document.createDocumentFragment();
     const notes = [
       `统计口径：${label}`,
-      `净流入 ${formatSignedMoney(report.summary.netCashFlow)}`,
+      `区间盈亏 ${formatSignedMoney(report.summary.totalPnl)}（期末市值 ${formatMoney(report.summary.endValue)} - 期初市值 ${formatMoney(report.summary.startValue)} - 净流入 ${formatSignedMoney(report.summary.netCashFlow)}）`,
       `曲线按时间加权收益率计算，年化收益率按 XIRR 计算`,
       ...report.notes,
     ];
