@@ -1,9 +1,11 @@
 const DB_NAME = "qdii-vault-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_VAULT = "vault";
 const STORE_EVENTS = "events";
 const STORE_DAILY_NAV = "daily_nav";
 const STORE_CONFIG = "config";
+const STORE_HISTORICAL_NAV = "historical_nav";
+const STORE_HISTORICAL_FX = "historical_fx";
 const VAULT_KEY = "current";
 
 let dbPromise = null;
@@ -88,6 +90,16 @@ function openDatabase() {
       if (!dailyNavStore.indexNames.contains("date")) {
         dailyNavStore.createIndex("date", "date", { unique: false });
       }
+
+      const historicalNavStore = ensureStore(database, transaction, STORE_HISTORICAL_NAV, { keyPath: "key" });
+      if (!historicalNavStore.indexNames.contains("code")) {
+        historicalNavStore.createIndex("code", "code", { unique: false });
+      }
+      if (!historicalNavStore.indexNames.contains("date")) {
+        historicalNavStore.createIndex("date", "date", { unique: false });
+      }
+
+      ensureStore(database, transaction, STORE_HISTORICAL_FX, { keyPath: "date" });
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -316,6 +328,124 @@ export async function getLatestEventByType(accountId, type) {
   const events = await getAllEvents(accountId);
   const filtered = events.filter((item) => item?.type === type);
   return filtered.length > 0 ? filtered[filtered.length - 1] : null;
+}
+
+export async function replaceAccountEvents(accountId, nextEvents = []) {
+  const normalizedAccountId = String(accountId || "").trim();
+  if (!normalizedAccountId) return;
+  const database = await getDatabase();
+  const transaction = database.transaction(STORE_EVENTS, "readwrite");
+  const store = transaction.objectStore(STORE_EVENTS);
+  const index = store.index("accountId");
+  const existing = await requestToPromise(index.getAll(normalizedAccountId));
+  existing.forEach((item) => {
+    if (item?.id !== undefined) {
+      store.delete(item.id);
+    }
+  });
+  (Array.isArray(nextEvents) ? nextEvents : []).forEach((record) => {
+    const clean = enrichEventRecord({
+      ...record,
+      accountId: normalizedAccountId,
+    });
+    if (clean.id === undefined || clean.id === null) {
+      delete clean.id;
+    }
+    store.put(clean);
+  });
+  await transactionDone(transaction);
+}
+
+export async function upsertHistoricalNavEntries(entries = []) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (list.length === 0) return 0;
+  const database = await getDatabase();
+  const transaction = database.transaction(STORE_HISTORICAL_NAV, "readwrite");
+  const store = transaction.objectStore(STORE_HISTORICAL_NAV);
+  let written = 0;
+  const updatedAt = nowIso();
+  list.forEach((item) => {
+    const code = String(item?.code || "").trim();
+    const date = String(item?.date || "").trim();
+    const nav = Number(item?.nav);
+    if (!/^[0-9]{6}$/.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(nav) || nav <= 0) return;
+    store.put({
+      key: `${code}::${date}`,
+      code,
+      date,
+      nav,
+      navAcc: Number.isFinite(Number(item?.navAcc)) ? Number(item.navAcc) : null,
+      currency: item?.currency ? String(item.currency).trim().toUpperCase() : "CNY",
+      source: String(item?.source || "HISTORICAL_NAV").trim() || "HISTORICAL_NAV",
+      updatedAt,
+    });
+    written += 1;
+  });
+  await transactionDone(transaction);
+  return written;
+}
+
+export async function getHistoricalNavByCodes(codes = [], { startDate = null, endDate = null } = {}) {
+  const codeSet = new Set(
+    (Array.isArray(codes) ? codes : []).map((code) => String(code || "").trim()).filter((code) => /^[0-9]{6}$/.test(code)),
+  );
+  if (codeSet.size === 0) return [];
+  const database = await getDatabase();
+  const transaction = database.transaction(STORE_HISTORICAL_NAV, "readonly");
+  const index = transaction.objectStore(STORE_HISTORICAL_NAV).index("code");
+  const rows = [];
+  for (const code of codeSet) {
+    const items = await requestToPromise(index.getAll(code));
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      if (!item?.date) return;
+      if (startDate && item.date < startDate) return;
+      if (endDate && item.date > endDate) return;
+      rows.push(cloneValue(item));
+    });
+  }
+  await transactionDone(transaction);
+  return rows.sort((left, right) => {
+    const byDate = String(left.date).localeCompare(String(right.date));
+    if (byDate !== 0) return byDate;
+    return String(left.code).localeCompare(String(right.code));
+  });
+}
+
+export async function upsertHistoricalFxEntries(entries = []) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (list.length === 0) return 0;
+  const database = await getDatabase();
+  const transaction = database.transaction(STORE_HISTORICAL_FX, "readwrite");
+  const store = transaction.objectStore(STORE_HISTORICAL_FX);
+  let written = 0;
+  const updatedAt = nowIso();
+  list.forEach((item) => {
+    const date = String(item?.date || "").trim();
+    const rates = item?.rates && typeof item.rates === "object" ? item.rates : null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !rates || !Number.isFinite(Number(rates.CNY))) return;
+    store.put({
+      date,
+      rates: { USD: 1, ...cloneValue(rates) },
+      provider: String(item?.provider || "ECB").trim() || "ECB",
+      updatedAt,
+    });
+    written += 1;
+  });
+  await transactionDone(transaction);
+  return written;
+}
+
+export async function getHistoricalFxEntries({ startDate = null, endDate = null } = {}) {
+  const rows = await idbGetAll(STORE_HISTORICAL_FX);
+  return (Array.isArray(rows) ? rows : [])
+    .filter((item) => {
+      if (!item?.date) return false;
+      if (startDate && item.date < startDate) return false;
+      if (endDate && item.date > endDate) return false;
+      return true;
+    })
+    .sort((left, right) => String(left.date).localeCompare(String(right.date)))
+    .map((item) => cloneValue(item));
 }
 
 export async function upsertDailyNav(record) {

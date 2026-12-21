@@ -6,7 +6,7 @@
     <title>资产看板</title>
     <meta name="theme-color" content="#f3f5f4" />
     <link rel="manifest" href="./manifest.webmanifest?v=20261118-dashboard-r2" />
-    <link rel="stylesheet" href="./styles.css?v=20261219-interval-pnl" />
+    <link rel="stylesheet" href="./styles.css?v=20261221-backfill-history" />
     <link rel="stylesheet" href="./workspace.css?v=20261118-dashboard-r2" />
   </head>
   <body class="workspace assets-page">
@@ -261,6 +261,15 @@
               </div>
             </div>
 
+            <div class="performance-action-row">
+              <div class="row-buttons">
+                <button id="performance-backfill-btn" class="btn btn-lite btn-sm" type="button">回补历史净值</button>
+                <button id="performance-force-backfill-btn" class="btn btn-ghost btn-sm" type="button">强制重拉</button>
+                <button id="performance-add-change-btn" class="btn btn-ghost btn-sm" type="button">补录份额变动</button>
+              </div>
+              <p id="performance-backfill-meta" class="performance-backfill-meta">本地官方净值尚未回补</p>
+            </div>
+
             <p id="performance-status" class="status-text">解锁后可查看收益率曲线。</p>
 
             <section class="summary-grid performance-summary-grid">
@@ -409,10 +418,13 @@
                     <p class="quote-debug-title">操作与快照记录</p>
                     <p id="history-records-summary" class="quote-debug-summary">解锁后按时间倒序列出份额变动与净值快照日期。</p>
                   </div>
-                  <div class="history-filter-switch" role="group" aria-label="历史记录筛选">
-                    <button type="button" class="history-filter-btn is-active" data-history-filter="all">全部</button>
-                    <button type="button" class="history-filter-btn" data-history-filter="changes">份额变动</button>
-                    <button type="button" class="history-filter-btn" data-history-filter="snapshots">净值快照</button>
+                  <div class="history-records-actions">
+                    <button id="history-add-change-btn" class="btn btn-lite btn-sm" type="button">补录份额变动</button>
+                    <div class="history-filter-switch" role="group" aria-label="历史记录筛选">
+                      <button type="button" class="history-filter-btn is-active" data-history-filter="all">全部</button>
+                      <button type="button" class="history-filter-btn" data-history-filter="changes">份额变动</button>
+                      <button type="button" class="history-filter-btn" data-history-filter="snapshots">净值快照</button>
+                    </div>
                   </div>
                 </div>
                 <div id="history-records-list" class="history-records-list"></div>
@@ -666,6 +678,64 @@
       </div>
     </div>
 
+    <div id="history-change-modal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="history-change-modal-title">
+        <h2 id="history-change-modal-title">编辑份额变动</h2>
+        <p id="history-change-modal-desc" class="modal-desc">可调整变动日期或口径，跨全量快照时会自动同步中间快照份额。</p>
+        <div class="field">
+          <label for="history-change-holding-select">基金 / 持仓</label>
+          <select id="history-change-holding-select"></select>
+        </div>
+        <div class="field">
+          <label for="history-change-date-input">变动日期</label>
+          <input id="history-change-date-input" type="date" />
+          <p id="history-change-date-hint" class="modal-note">--</p>
+        </div>
+        <div class="field">
+          <label for="history-change-flow-type">现金流口径</label>
+          <select id="history-change-flow-type">
+            <option value="external">普通申赎（计入外部现金流）</option>
+            <option value="dividend_reinvest">红利再投资 / 份额拆分（不计入外部现金流）</option>
+          </select>
+        </div>
+        <div class="field-grid two-cols">
+          <div class="field">
+            <label for="history-change-before-units">变动前份额</label>
+            <input id="history-change-before-units" type="text" readonly />
+          </div>
+          <div class="field">
+            <label for="history-change-after-units">变动后份额</label>
+            <input id="history-change-after-units" type="number" min="0" step="any" placeholder="输入变动后份额" />
+          </div>
+        </div>
+        <p id="history-change-delta-preview" class="modal-note">--</p>
+        <div class="field">
+          <label for="history-change-note-input">备注（可选）</label>
+          <input id="history-change-note-input" type="text" maxlength="60" placeholder="例如：季度分红再投、补录申购" />
+        </div>
+        <p id="history-change-error" class="status-text is-bad" hidden></p>
+        <div class="row-buttons modal-actions">
+          <button id="history-change-save-btn" class="btn btn-primary" type="button">保存</button>
+          <button id="history-change-cancel-btn" class="btn btn-ghost" type="button">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="backfill-progress-modal" class="modal-backdrop backfill-progress-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="backfill-progress-title">
+        <h2 id="backfill-progress-title">正在回补历史净值</h2>
+        <p id="backfill-progress-desc" class="modal-desc">拉取期间请勿关闭页面，回补结果将仅保存在本地缓存（不占用 Gist 备份空间）。</p>
+        <div class="backfill-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="backfill-progress-bar" class="backfill-progress-fill" style="width: 0%"></div>
+        </div>
+        <p id="backfill-progress-text" class="backfill-progress-text">正在准备任务...</p>
+        <p id="backfill-progress-detail" class="modal-note">--</p>
+        <div class="row-buttons modal-actions">
+          <button id="backfill-cancel-btn" class="btn btn-danger" type="button">取消回补</button>
+        </div>
+      </div>
+    </div>
+
     <template id="holding-config-template">
       <article class="config-item">
         <div class="config-main">
@@ -685,10 +755,10 @@
       </article>
     </template>
 
-    <script src="./app.js?v=20261219-interval-pnl" type="module"></script>
+    <script src="./app.js?v=20261221-backfill-history" type="module"></script>
     <script>
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("./sw.js?v=20261219-interval-pnl").catch(() => {});
+        navigator.serviceWorker.register("./sw.js?v=20261221-backfill-history").catch(() => {});
       }
     </script>
   </body>

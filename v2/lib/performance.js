@@ -104,18 +104,43 @@ function applyHoldingPatch(baseHolding, before = {}, after = {}) {
   return makeHoldingSnapshot(patched);
 }
 
-function updateLatestPriceBook(priceBook, payload) {
+function isValidDateKey(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "").trim());
+}
+
+function isWeekendDateKey(dateKey) {
+  if (!isValidDateKey(dateKey)) return false;
+  const day = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+function updateLatestPriceBook(priceBook, payload, { preserveNewerOfficialNav = true } = {}) {
   const prices = payload?.prices && typeof payload.prices === "object" ? payload.prices : {};
   Object.entries(prices).forEach(([code, value]) => {
     if (!/^[0-9]{6}$/.test(String(code || "").trim())) return;
+    const prev = priceBook[code] || null;
+    const incomingSource = value?.source || prev?.source || null;
+    const incomingNavDate = value?.navDate || null;
+
+    if (
+      preserveNewerOfficialNav &&
+      prev?.source === "HISTORICAL_NAV" &&
+      incomingSource !== "HISTORICAL_NAV" &&
+      isValidDateKey(prev?.navDate) &&
+      isValidDateKey(incomingNavDate) &&
+      incomingNavDate < prev.navDate
+    ) {
+      return;
+    }
+
     priceBook[code] = {
-      ...(priceBook[code] || {}),
+      ...(prev || {}),
       price: parseFloatSafe(value?.price),
       nav: parseFloatSafe(value?.nav),
-      source: value?.source || priceBook[code]?.source || null,
-      navDate: value?.navDate || priceBook[code]?.navDate || null,
-      currency: normalizeCurrencyCode(value?.currency) || priceBook[code]?.currency || null,
-      currencyLabel: value?.currencyLabel || priceBook[code]?.currencyLabel || null,
+      source: incomingSource,
+      navDate: incomingNavDate || prev?.navDate || null,
+      currency: normalizeCurrencyCode(value?.currency) || prev?.currency || null,
+      currencyLabel: value?.currencyLabel || prev?.currencyLabel || null,
     };
   });
 }
@@ -174,7 +199,7 @@ function convertAmount(value, fromCurrency, toCurrency, fxRates) {
   return amountInUsd * usdToTarget;
 }
 
-function valueHolding(holding, priceBook, fxRates, displayCurrencyCode) {
+function valueHolding(holding, priceBook, fxRates, displayCurrencyCode, { allowEstimatePrice = false } = {}) {
   const manualAmount = parseFloatSafe(holding?.manualAmount);
   if (Number.isFinite(manualAmount)) {
     const converted = convertAmount(manualAmount, holding?.manualAmountCurrency || "CNY", displayCurrencyCode, fxRates);
@@ -196,7 +221,14 @@ function valueHolding(holding, priceBook, fxRates, displayCurrencyCode) {
 
   const code = String(holding?.code || "").trim();
   const priceEntry = code ? priceBook?.[code] || null : null;
-  const marketPrice = parseFloatSafe(priceEntry?.price) ?? parseFloatSafe(priceEntry?.nav);
+  let marketPrice = null;
+  if (priceEntry?.source === "HISTORICAL_NAV") {
+    marketPrice = parseFloatSafe(priceEntry?.nav) ?? parseFloatSafe(priceEntry?.price);
+  } else if (priceEntry?.source === "ESTIMATE" && !allowEstimatePrice) {
+    marketPrice = parseFloatSafe(priceEntry?.nav) ?? parseFloatSafe(priceEntry?.price);
+  } else {
+    marketPrice = parseFloatSafe(priceEntry?.price) ?? parseFloatSafe(priceEntry?.nav);
+  }
   const fallbackPrice = parseFloatSafe(holding?.manualPrice) ?? parseFloatSafe(holding?.cost);
   const price = Number.isFinite(marketPrice) ? marketPrice : fallbackPrice;
   if (!Number.isFinite(price)) {
@@ -473,6 +505,10 @@ export function buildPerformanceScopeCatalog({ account = null, events = [] } = {
 export function computePerformanceReport({
   accountId,
   events = [],
+  historicalNav = [],
+  historicalFx = [],
+  todayDate = null,
+  preferLiveToday = false,
   scope = { type: "portfolio" },
   rangeStart,
   rangeEnd,
@@ -523,6 +559,30 @@ export function computePerformanceReport({
   const priceBook = {};
   let latestFx = null;
 
+  const historicalNavByDate = new Map();
+  (Array.isArray(historicalNav) ? historicalNav : []).forEach((row) => {
+    const date = String(row?.date || "").trim();
+    const code = String(row?.code || "").trim();
+    const nav = parseFloatSafe(row?.nav);
+    if (!isValidDateKey(date) || date > endDate || !/^[0-9]{6}$/.test(code) || !Number.isFinite(nav) || nav <= 0) return;
+    if (!historicalNavByDate.has(date)) historicalNavByDate.set(date, {});
+    historicalNavByDate.get(date)[code] = {
+      price: nav,
+      nav,
+      navDate: date,
+      source: "HISTORICAL_NAV",
+      currency: normalizeCurrencyCode(row?.currency) || null,
+    };
+  });
+  const hasAnyHistoricalNav = historicalNavByDate.size > 0;
+
+  const historicalFxByDate = new Map();
+  (Array.isArray(historicalFx) ? historicalFx : []).forEach((row) => {
+    const date = String(row?.date || "").trim();
+    if (!isValidDateKey(date) || date > endDate || !row?.rates || typeof row.rates !== "object") return;
+    historicalFxByDate.set(date, cloneValue(row.rates));
+  });
+
   relevantEvents
     .filter((item) => item?.type === "PRICE_SNAPSHOT" && compareByTimeline(item, baseline) <= 0)
     .forEach((event) => {
@@ -530,6 +590,20 @@ export function computePerformanceReport({
       if (event?.payload?.fx && typeof event.payload.fx === "object") {
         latestFx = cloneValue(event.payload.fx);
       }
+    });
+
+  [...historicalFxByDate.keys()]
+    .filter((date) => date <= baseline.date)
+    .sort()
+    .forEach((date) => {
+      latestFx = { ...(latestFx || {}), ...historicalFxByDate.get(date) };
+    });
+
+  [...historicalNavByDate.keys()]
+    .filter((date) => date <= baseline.date)
+    .sort()
+    .forEach((date) => {
+      updateLatestPriceBook(priceBook, { prices: historicalNavByDate.get(date) }, { preserveNewerOfficialNav: false });
     });
 
   const baselineAccountValue =
@@ -543,11 +617,17 @@ export function computePerformanceReport({
     byDate.get(event.date).push(event);
   });
 
-  const timelineDates = [...new Set([baseline.date, ...byDate.keys()])].sort((left, right) => left.localeCompare(right));
+  const extraHistoricalDates = [
+    ...[...historicalNavByDate.keys()].filter((date) => date >= baseline.date && date <= endDate),
+  ];
+  const timelineDates = [...new Set([baseline.date, ...byDate.keys(), ...extraHistoricalDates])].sort((left, right) =>
+    left.localeCompare(right),
+  );
   const timeline = [];
   let lastKnownValue = null;
   let accountValueSnapshotCount = Number.isFinite(baselineAccountValue) ? 1 : 0;
   let accountCashFlowCount = 0;
+  let historicalNavPointCount = 0;
   let carriedInflow = 0;
   let carriedOutflow = 0;
 
@@ -557,6 +637,7 @@ export function computePerformanceReport({
     let forcedMarketValue = date === baseline.date && Number.isFinite(baselineAccountValue) ? baselineAccountValue : null;
     let directInflow = 0;
     let directOutflow = 0;
+    let hasFullSnapshotOnDate = date === baseline.date;
 
     dayRecords.forEach((event) => {
       if (useAccountLevelEvents && event?.type === ACCOUNT_VALUE_SNAPSHOT) {
@@ -582,10 +663,11 @@ export function computePerformanceReport({
 
       if (event?.type === "HOLDINGS_CHANGE") {
         const action = String(event?.payload?.action || "").trim().toUpperCase();
+        const cashFlowType = event?.payload?.cashFlowType === "dividend_reinvest" ? "dividend_reinvest" : "external";
 
         if (action === "ADD" || action === "RESTORE") {
           const afterHolding = makeHoldingSnapshot(event?.payload?.holding || {});
-          pendingTransitions.push({ before: null, after: afterHolding });
+          pendingTransitions.push({ before: null, after: afterHolding, cashFlowType });
           if (afterHolding.id) {
             holdings.set(afterHolding.id, afterHolding);
           }
@@ -594,7 +676,7 @@ export function computePerformanceReport({
 
         if (action === "DELETE") {
           const existing = holdings.get(String(event?.payload?.holdingId || "").trim()) || makeHoldingSnapshot(event?.payload?.holding || {});
-          pendingTransitions.push({ before: existing, after: null });
+          pendingTransitions.push({ before: existing, after: null, cashFlowType });
           holdings.delete(existing.id);
           return;
         }
@@ -603,7 +685,7 @@ export function computePerformanceReport({
           const holdingId = String(event?.payload?.holdingId || "").trim();
           const beforeHolding = holdings.get(holdingId) || makeHoldingSnapshot({ id: holdingId, ...(event?.payload?.before || {}) });
           const afterHolding = applyHoldingPatch(beforeHolding, event?.payload?.before || {}, event?.payload?.after || {});
-          pendingTransitions.push({ before: beforeHolding, after: afterHolding });
+          pendingTransitions.push({ before: beforeHolding, after: afterHolding, cashFlowType });
           if (holdingId) {
             holdings.set(holdingId, afterHolding);
           }
@@ -622,6 +704,7 @@ export function computePerformanceReport({
       }
 
       if (event?.type === "FULL_SNAPSHOT") {
+        hasFullSnapshotOnDate = true;
         holdings.clear();
         (Array.isArray(event?.payload?.holdings) ? event.payload.holdings : [])
           .map((item) => makeHoldingSnapshot(item))
@@ -639,11 +722,25 @@ export function computePerformanceReport({
       }
     });
 
+    const hasHistoricalFxOnDate = historicalFxByDate.has(date);
+    if (hasHistoricalFxOnDate) {
+      latestFx = { ...(latestFx || {}), ...historicalFxByDate.get(date) };
+    }
+
+    const hasHistoricalNavOnDate = historicalNavByDate.has(date);
+    if (hasHistoricalNavOnDate) {
+      updateLatestPriceBook(priceBook, { prices: historicalNavByDate.get(date) }, { preserveNewerOfficialNav: false });
+      historicalNavPointCount += 1;
+    }
+
     let inflow = directInflow;
     let outflow = directOutflow;
     let estimatedFlowCount = 0;
     let unresolvedFlowCount = 0;
     pendingTransitions.forEach((transition) => {
+      if (transition.cashFlowType === "dividend_reinvest") {
+        return;
+      }
       const flow = summarizeTransitionFlow(transition.before, transition.after, scope, priceBook, latestFx, displayCurrencyCode);
       inflow += flow.inflow;
       outflow += flow.outflow;
@@ -653,6 +750,7 @@ export function computePerformanceReport({
     inflow += carriedInflow;
     outflow += carriedOutflow;
 
+    const allowEstimatePrice = Boolean(preferLiveToday && isValidDateKey(todayDate) && date === todayDate && !hasHistoricalNavOnDate);
     let marketValue = Number.isFinite(forcedMarketValue) ? forcedMarketValue : 0;
     let scopeHoldingCount = 0;
     let valuedHoldingCount = 0;
@@ -663,7 +761,7 @@ export function computePerformanceReport({
       [...holdings.values()].forEach((holding) => {
         if (!holdingMatchesScope(holding, scope)) return;
         scopeHoldingCount += 1;
-        const valuation = valueHolding(holding, priceBook, latestFx, displayCurrencyCode);
+        const valuation = valueHolding(holding, priceBook, latestFx, displayCurrencyCode, { allowEstimatePrice });
         if (!Number.isFinite(valuation.value)) {
           missingValueCount += 1;
           return;
@@ -672,6 +770,25 @@ export function computePerformanceReport({
         if (valuation.estimated) estimatedValueCount += 1;
         marketValue += valuation.value;
       });
+    }
+
+    const isPureWeekendPriceSnapshot =
+      isWeekendDateKey(date) &&
+      !hasFullSnapshotOnDate &&
+      !hasHistoricalNavOnDate &&
+      !hasHistoricalFxOnDate &&
+      !Number.isFinite(forcedMarketValue) &&
+      !accountDeleted &&
+      pendingTransitions.length === 0 &&
+      inflow <= 1e-8 &&
+      outflow <= 1e-8;
+
+    if (
+      isPureWeekendPriceSnapshot &&
+      Number.isFinite(lastKnownValue) &&
+      (hasAnyHistoricalNav || Math.abs(marketValue - lastKnownValue) < 1e-6)
+    ) {
+      return;
     }
 
     const hasMarketValue =
@@ -817,6 +934,9 @@ export function computePerformanceReport({
   if (accountValueSnapshotCount > 0) {
     notes.push("部分历史使用账户总账回填，只支持整个组合口径，不能拆分到大类、分组或单个资产。");
   }
+  if (historicalNavPointCount > 0) {
+    notes.push(`已融合本地官方历史净值缓存（覆盖 ${historicalNavPointCount} 个交易日），历史曲线优先使用官方净值并自动过滤无变动的周末伪快照。`);
+  }
 
   return {
     ok: true,
@@ -844,6 +964,7 @@ export function computePerformanceReport({
       missingValueCount,
       accountValueSnapshotCount,
       accountCashFlowCount,
+      historicalNavPointCount,
     },
     notes,
     availableStartDate: usableTimeline[0]?.date || null,

@@ -205,16 +205,29 @@ export function summarizeChangeRecords(records = [], displayCurrency = "CNY") {
   const list = Array.isArray(records) ? records : [];
   let totalAmount = 0;
   let pricedCount = 0;
+  let externalCount = 0;
 
   list.forEach((item) => {
+    if (item?.cashFlowType === "dividend_reinvest") return;
+    externalCount += 1;
     if (Number.isFinite(item?.changeAmount)) {
       totalAmount += item.changeAmount;
       pricedCount += 1;
     }
   });
 
+  if (externalCount === 0 && list.length > 0) {
+    return {
+      totalAmount: 0,
+      totalAmountText: "不计现金流",
+      pricedCount: 0,
+      totalCount: list.length,
+      incomplete: false,
+    };
+  }
+
   const hasAnyPriced = pricedCount > 0;
-  const incomplete = hasAnyPriced && pricedCount < list.length;
+  const incomplete = hasAnyPriced && pricedCount < externalCount;
   return {
     totalAmount: hasAnyPriced ? totalAmount : null,
     totalAmountText: hasAnyPriced
@@ -230,6 +243,8 @@ export function extractHoldingChangesByDate(account = null, events = [], options
   const fundNames = options?.fundNames || null;
   const livePrices = options?.livePrices || null;
   const liveFx = options?.liveFx || null;
+  const historicalNav = Array.isArray(options?.historicalNav) ? options.historicalNav : [];
+  const historicalFx = Array.isArray(options?.historicalFx) ? options.historicalFx : [];
   const displayCurrency = normalizeCurrency(options?.displayCurrency) || "CNY";
   const accountId = account?.id || "";
   const nameIndex = buildHoldingNameIndex(account, events, fundNames);
@@ -249,17 +264,36 @@ export function extractHoldingChangesByDate(account = null, events = [], options
       return toSortTime(left) - toSortTime(right);
     });
 
-  // Group by date so PRICE_SNAPSHOT on the same date is applied before valuing that date's share changes
+  // Group by date so PRICE_SNAPSHOT & historical NAV on the same date are applied before valuing that date's share changes
   const eventsByDate = new Map();
   relevant.forEach((event) => {
     if (!eventsByDate.has(event.date)) eventsByDate.set(event.date, []);
     eventsByDate.get(event.date).push(event);
   });
 
+  const histNavByDate = new Map();
+  historicalNav.forEach((row) => {
+    const date = String(row?.date || "").trim();
+    const code = String(row?.code || "").trim();
+    const nav = parseNumberSafe(row?.nav);
+    if (!date || !/^[0-9]{6}$/.test(code) || !Number.isFinite(nav) || nav <= 0) return;
+    if (!histNavByDate.has(date)) histNavByDate.set(date, {});
+    histNavByDate.get(date)[code] = { price: nav, nav, currency: row.currency || "CNY" };
+  });
+
+  const histFxByDate = new Map();
+  historicalFx.forEach((row) => {
+    const date = String(row?.date || "").trim();
+    if (!date || !row?.rates || typeof row.rates !== "object") return;
+    histFxByDate.set(date, row.rates);
+  });
+
+  const allDates = [...new Set([...eventsByDate.keys(), ...histNavByDate.keys(), ...histFxByDate.keys()])].sort();
+
   const runningPriceBook = {};
   let runningFx = liveFx ? { ...liveFx } : null;
 
-  [...eventsByDate.keys()].sort().forEach((date) => {
+  allDates.forEach((date) => {
     const dayEvents = eventsByDate.get(date) || [];
     dayEvents.forEach((event) => {
       if (event.type === "PRICE_SNAPSHOT") {
@@ -269,6 +303,12 @@ export function extractHoldingChangesByDate(account = null, events = [], options
         }
       }
     });
+    if (histNavByDate.has(date)) {
+      updatePriceBookFromPayload(runningPriceBook, { prices: histNavByDate.get(date) });
+    }
+    if (histFxByDate.has(date)) {
+      runningFx = { ...(runningFx || {}), ...histFxByDate.get(date) };
+    }
 
     const effectiveFx = runningFx || liveFx || {};
 
@@ -300,6 +340,9 @@ export function extractHoldingChangesByDate(account = null, events = [], options
       if (event.type !== "HOLDINGS_CHANGE") return;
       const action = String(event?.payload?.action || "").trim().toUpperCase();
       const timeText = formatTimeHm(event.timestamp);
+      const cashFlowType = event?.payload?.cashFlowType === "dividend_reinvest" ? "dividend_reinvest" : "external";
+      const note = String(event?.payload?.note || "").trim();
+      const eventId = event?.id ?? null;
 
       if (action === "ADD" || action === "RESTORE") {
         const holding = event?.payload?.holding || {};
@@ -316,41 +359,52 @@ export function extractHoldingChangesByDate(account = null, events = [], options
         let detail = "";
 
         if (Number.isFinite(manualAmt)) {
-          changeAmount = convertCurrencyAmount(
-            manualAmt,
-            holding.manualAmountCurrency || meta.manualAmountCurrency || "CNY",
-            displayCurrency,
-            effectiveFx,
-          );
+          changeAmount =
+            cashFlowType === "dividend_reinvest"
+              ? null
+              : convertCurrencyAmount(
+                  manualAmt,
+                  holding.manualAmountCurrency || meta.manualAmountCurrency || "CNY",
+                  displayCurrency,
+                  effectiveFx,
+                );
           detail = `手工金额 ${formatMoneySimple(manualAmt, holding.manualAmountCurrency || "CNY")}`;
         } else {
           beforeUnits = 0;
           afterUnits = units;
-          changeAmount = resolveUnitDeltaAmount({
-            deltaUnits: units,
-            code,
-            holdingMeta: meta,
-            label: title,
-            datePriceBook: runningPriceBook,
-            livePrices,
-            fxRates: effectiveFx,
-            displayCurrency,
-          });
+          changeAmount =
+            cashFlowType === "dividend_reinvest"
+              ? null
+              : resolveUnitDeltaAmount({
+                  deltaUnits: units,
+                  code,
+                  holdingMeta: meta,
+                  label: title,
+                  datePriceBook: runningPriceBook,
+                  livePrices,
+                  fxRates: effectiveFx,
+                  displayCurrency,
+                });
           detail = `份额 ${formatCompactNumber(units)}`;
         }
 
         pushRecord(date, {
+          eventId,
+          holdingId,
           date,
           timestamp: event.timestamp || "",
           timeText,
           action,
+          cashFlowType,
+          note,
+          isEditableChange: eventId !== null,
           label: title,
           beforeUnits,
           afterUnits,
           beforeUnitsText: Number.isFinite(beforeUnits) ? formatCompactNumber(beforeUnits) : "--",
           afterUnitsText: Number.isFinite(afterUnits) ? formatCompactNumber(afterUnits) : "--",
           changeAmount,
-          changeAmountText: formatSignedMoneySimple(changeAmount, displayCurrency),
+          changeAmountText: cashFlowType === "dividend_reinvest" ? "不计现金流" : formatSignedMoneySimple(changeAmount, displayCurrency),
           displayCurrency,
           summary: `${action === "ADD" ? "新增持仓" : "恢复持仓"} · ${detail}`,
           isShareOrFlow: true,
@@ -373,41 +427,52 @@ export function extractHoldingChangesByDate(account = null, events = [], options
         let detail = "";
 
         if (Number.isFinite(manualAmt)) {
-          changeAmount = convertCurrencyAmount(
-            -manualAmt,
-            holding.manualAmountCurrency || meta.manualAmountCurrency || "CNY",
-            displayCurrency,
-            effectiveFx,
-          );
+          changeAmount =
+            cashFlowType === "dividend_reinvest"
+              ? null
+              : convertCurrencyAmount(
+                  -manualAmt,
+                  holding.manualAmountCurrency || meta.manualAmountCurrency || "CNY",
+                  displayCurrency,
+                  effectiveFx,
+                );
           detail = `原手工金额 ${formatMoneySimple(manualAmt, holding.manualAmountCurrency || "CNY")}`;
         } else {
           beforeUnits = units;
           afterUnits = 0;
-          changeAmount = resolveUnitDeltaAmount({
-            deltaUnits: -units,
-            code,
-            holdingMeta: meta,
-            label: title,
-            datePriceBook: runningPriceBook,
-            livePrices,
-            fxRates: effectiveFx,
-            displayCurrency,
-          });
+          changeAmount =
+            cashFlowType === "dividend_reinvest"
+              ? null
+              : resolveUnitDeltaAmount({
+                  deltaUnits: -units,
+                  code,
+                  holdingMeta: meta,
+                  label: title,
+                  datePriceBook: runningPriceBook,
+                  livePrices,
+                  fxRates: effectiveFx,
+                  displayCurrency,
+                });
           detail = `原份额 ${formatCompactNumber(units)}`;
         }
 
         pushRecord(date, {
+          eventId,
+          holdingId,
           date,
           timestamp: event.timestamp || "",
           timeText,
           action: "DELETE",
+          cashFlowType,
+          note,
+          isEditableChange: eventId !== null,
           label: title,
           beforeUnits,
           afterUnits,
           beforeUnitsText: Number.isFinite(beforeUnits) ? formatCompactNumber(beforeUnits) : "--",
           afterUnitsText: Number.isFinite(afterUnits) ? formatCompactNumber(afterUnits) : "--",
           changeAmount,
-          changeAmountText: formatSignedMoneySimple(changeAmount, displayCurrency),
+          changeAmountText: cashFlowType === "dividend_reinvest" ? "不计现金流" : formatSignedMoneySimple(changeAmount, displayCurrency),
           displayCurrency,
           summary: `移入归档（${detail}）`,
           isShareOrFlow: true,
@@ -434,16 +499,19 @@ export function extractHoldingChangesByDate(account = null, events = [], options
           if (Math.abs(u1 - u0) > 1e-8) {
             beforeUnits = u0;
             afterUnits = u1;
-            changeAmount = resolveUnitDeltaAmount({
-              deltaUnits: u1 - u0,
-              code,
-              holdingMeta: meta,
-              label: title,
-              datePriceBook: runningPriceBook,
-              livePrices,
-              fxRates: effectiveFx,
-              displayCurrency,
-            });
+            changeAmount =
+              cashFlowType === "dividend_reinvest"
+                ? null
+                : resolveUnitDeltaAmount({
+                    deltaUnits: u1 - u0,
+                    code,
+                    holdingMeta: meta,
+                    label: title,
+                    datePriceBook: runningPriceBook,
+                    livePrices,
+                    fxRates: effectiveFx,
+                    displayCurrency,
+                  });
             parts.push(`份额 ${formatCompactNumber(u0)} → ${formatCompactNumber(u1)} (${formatSignedNumber(u1 - u0)})`);
             isShareOrFlow = true;
           }
@@ -457,7 +525,7 @@ export function extractHoldingChangesByDate(account = null, events = [], options
             const beforeText = Number.isFinite(a0) ? formatMoneySimple(a0, cur) : "--";
             const afterText = Number.isFinite(a1) ? formatMoneySimple(a1, cur) : "清空";
             const deltaRaw = (Number.isFinite(a1) ? a1 : 0) - (Number.isFinite(a0) ? a0 : 0);
-            if (!Number.isFinite(changeAmount)) {
+            if (!Number.isFinite(changeAmount) && cashFlowType !== "dividend_reinvest") {
               changeAmount = convertCurrencyAmount(deltaRaw, cur, displayCurrency, effectiveFx);
             }
             const deltaText =
@@ -484,17 +552,22 @@ export function extractHoldingChangesByDate(account = null, events = [], options
 
         if (parts.length > 0 && isShareOrFlow) {
           pushRecord(date, {
+            eventId,
+            holdingId,
             date,
             timestamp: event.timestamp || "",
             timeText,
             action: "UPDATE",
+            cashFlowType,
+            note,
+            isEditableChange: eventId !== null,
             label: title,
             beforeUnits,
             afterUnits,
             beforeUnitsText: Number.isFinite(beforeUnits) ? formatCompactNumber(beforeUnits) : "--",
             afterUnitsText: Number.isFinite(afterUnits) ? formatCompactNumber(afterUnits) : "--",
             changeAmount,
-            changeAmountText: formatSignedMoneySimple(changeAmount, displayCurrency),
+            changeAmountText: cashFlowType === "dividend_reinvest" ? "不计现金流" : formatSignedMoneySimple(changeAmount, displayCurrency),
             displayCurrency,
             summary: parts.join(" · "),
             isShareOrFlow: true,
@@ -511,6 +584,8 @@ export function buildHistoryTimelineRows({
   account = null,
   events = [],
   dailyNavRows = [],
+  historicalNav = [],
+  historicalFx = [],
   filter = "all",
   displayCurrency = "CNY",
   fundNames = null,
@@ -522,6 +597,8 @@ export function buildHistoryTimelineRows({
     fundNames,
     livePrices,
     liveFx,
+    historicalNav,
+    historicalFx,
     displayCurrency,
   });
   const snapshotsByDate = new Map();

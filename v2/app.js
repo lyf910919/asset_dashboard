@@ -6,20 +6,39 @@ import {
   getBundle,
   getConfigValue,
   getDailyNavRows,
+  getHistoricalFxEntries,
+  getHistoricalNavByCodes,
   getLatestEventByType,
   importHistoryPayload,
   initStorage,
   reconstructHoldingsAtDate,
+  replaceAccountEvents,
   replaceDailyPriceSnapshot,
   setBundle,
   setConfigValue,
   upsertDailyNav,
-} from "./lib/storage.js?v=20260730-hkdiv-watch";
-import { fetchDirectFxSnapshot, fetchFundSnapshots } from "./lib/market.js?v=20261203-fundname";
-import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20260730-hkdiv-watch";
-import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261219-interval-pnl";
+  upsertHistoricalFxEntries,
+  upsertHistoricalNavEntries,
+} from "./lib/storage.js?v=20261221-backfill-history";
+import {
+  fetchDirectFxSnapshot,
+  fetchFundSnapshots,
+  fetchHistoricalFxSeries,
+  fetchHistoricalNavSeries,
+} from "./lib/market.js?v=20261221-backfill-history";
+import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20261221-backfill-history";
+import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261221-backfill-history";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
-import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261214-change-table";
+import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261221-backfill-history";
+import {
+  collectAccountFundCodes,
+  computeEditHoldingChangeBounds,
+  mergeBackfillCoverageMeta,
+  planEditHoldingChangeEvent,
+  planHistoricalBackfill,
+  planInsertHoldingChangeEvent,
+  reconstructHoldingUnitsAtDate,
+} from "./lib/history-edit.js?v=20261221-backfill-history";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -47,6 +66,7 @@ const PERFORMANCE_SCOPE_TYPES = ["portfolio", "class", "group", "holding"];
 const PERFORMANCE_METRIC_MODES = ["nav", "return", "pnl"];
 const PERFORMANCE_PREVIEW_BACKUP_KEY = "qdii-performance-preview-history-backup-v1";
 const PERFORMANCE_PREVIEW_META_KEY = "qdii-performance-preview-history-meta-v1";
+const HISTORICAL_BACKFILL_META_KEY = "qdii-historical-nav-backfill-meta-v1";
 const PERFORMANCE_PREVIEW_DAYS = 180;
 const LEDGER_BACKFILL_SOURCE = "youzhiyouxing-ledger";
 const LEDGER_BACKFILL_SOURCE_LABEL = "有知有行长钱总账";
@@ -290,6 +310,7 @@ const el = {
   historyReplayOutput: document.querySelector("#history-replay-output"),
   historyRecordsSummary: document.querySelector("#history-records-summary"),
   historyRecordsList: document.querySelector("#history-records-list"),
+  historyAddChangeBtn: document.querySelector("#history-add-change-btn"),
   historyFilterButtons: [...document.querySelectorAll("[data-history-filter]")],
   performancePresetButtons: [...document.querySelectorAll("[data-performance-preset]")],
   performanceStartDateInput: document.querySelector("#performance-start-date-input"),
@@ -297,6 +318,10 @@ const el = {
   performanceScopeType: document.querySelector("#performance-scope-type"),
   performanceScopeTarget: document.querySelector("#performance-scope-target"),
   performanceMetricButtons: [...document.querySelectorAll("[data-performance-metric]")],
+  performanceBackfillBtn: document.querySelector("#performance-backfill-btn"),
+  performanceForceBackfillBtn: document.querySelector("#performance-force-backfill-btn"),
+  performanceAddChangeBtn: document.querySelector("#performance-add-change-btn"),
+  performanceBackfillMeta: document.querySelector("#performance-backfill-meta"),
   performanceChart: document.querySelector("#performance-chart"),
   performanceChartLegend: document.querySelector("#performance-chart-legend"),
   performanceChangeCount: document.querySelector("#performance-change-count"),
@@ -311,6 +336,27 @@ const el = {
   performanceRangeMeta: document.querySelector("#performance-range-meta"),
   performanceFormulaMeta: document.querySelector("#performance-formula-meta"),
   performanceNotes: document.querySelector("#performance-notes"),
+  historyChangeModal: document.querySelector("#history-change-modal"),
+  historyChangeModalTitle: document.querySelector("#history-change-modal-title"),
+  historyChangeModalDesc: document.querySelector("#history-change-modal-desc"),
+  historyChangeHoldingSelect: document.querySelector("#history-change-holding-select"),
+  historyChangeDateInput: document.querySelector("#history-change-date-input"),
+  historyChangeDateHint: document.querySelector("#history-change-date-hint"),
+  historyChangeFlowType: document.querySelector("#history-change-flow-type"),
+  historyChangeBeforeUnits: document.querySelector("#history-change-before-units"),
+  historyChangeAfterUnits: document.querySelector("#history-change-after-units"),
+  historyChangeDeltaPreview: document.querySelector("#history-change-delta-preview"),
+  historyChangeNoteInput: document.querySelector("#history-change-note-input"),
+  historyChangeError: document.querySelector("#history-change-error"),
+  historyChangeSaveBtn: document.querySelector("#history-change-save-btn"),
+  historyChangeCancelBtn: document.querySelector("#history-change-cancel-btn"),
+  backfillProgressModal: document.querySelector("#backfill-progress-modal"),
+  backfillProgressTitle: document.querySelector("#backfill-progress-title"),
+  backfillProgressDesc: document.querySelector("#backfill-progress-desc"),
+  backfillProgressBar: document.querySelector("#backfill-progress-bar"),
+  backfillProgressText: document.querySelector("#backfill-progress-text"),
+  backfillProgressDetail: document.querySelector("#backfill-progress-detail"),
+  backfillCancelBtn: document.querySelector("#backfill-cancel-btn"),
 };
 
 const state = {
@@ -335,6 +381,11 @@ const state = {
   performanceChangesByDate: new Map(),
   historyRecordsFilter: "all",
   historyRecordsRenderToken: 0,
+  backfillInFlight: false,
+  backfillAbortController: null,
+  historyChangeModalMode: "edit",
+  editingHistoryEventId: null,
+  historyChangeEventsSnapshot: [],
   autoTimer: null,
   persistTimer: null,
   syncTimer: null,
@@ -2122,19 +2173,23 @@ function collectLivePriceBook() {
   return book;
 }
 
-function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCode()) {
+function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCode(), { editable = true } = {}) {
   const wrap = document.createElement("div");
   wrap.className = "change-detail-table-wrap";
 
+  const showActionCol = Boolean(editable && records.some((item) => item?.isEditableChange));
   const table = document.createElement("table");
   table.className = "change-detail-table";
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  ["时间", "基金名称", "变动前份额", "变动后份额", "变动金额"].forEach((col, idx) => {
+  const columns = showActionCol
+    ? ["时间", "基金名称", "变动前份额", "变动后份额", "变动金额", "操作"]
+    : ["时间", "基金名称", "变动前份额", "变动后份额", "变动金额"];
+  columns.forEach((col, idx) => {
     const th = document.createElement("th");
     th.textContent = col;
-    if (idx >= 2) th.className = "is-num";
+    if (idx >= 2 && idx <= 4) th.className = "is-num";
     headRow.appendChild(th);
   });
   thead.appendChild(headRow);
@@ -2150,7 +2205,19 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
 
     const tdName = document.createElement("td");
     tdName.className = "is-name";
-    tdName.textContent = change.label || "未命名持仓";
+    tdName.appendChild(document.createTextNode(change.label || "未命名持仓"));
+    if (change.cashFlowType === "dividend_reinvest") {
+      const badge = document.createElement("span");
+      badge.className = "change-reinvest-badge";
+      badge.textContent = "红利再投";
+      tdName.appendChild(badge);
+    }
+    if (change.note) {
+      const noteEl = document.createElement("span");
+      noteEl.className = "change-note-line";
+      noteEl.textContent = change.note;
+      tdName.appendChild(noteEl);
+    }
 
     const tdBefore = document.createElement("td");
     tdBefore.className = "is-num";
@@ -2169,6 +2236,26 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
     tdAmount.textContent = change.changeAmountText ?? "--";
 
     tr.append(tdTime, tdName, tdBefore, tdAfter, tdAmount);
+
+    if (showActionCol) {
+      const tdAction = document.createElement("td");
+      if (change.isEditableChange) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "change-edit-btn";
+        editBtn.textContent = "编辑";
+        editBtn.addEventListener("click", () => {
+          openEditHistoryChangeModal(change.eventId).catch((error) =>
+            setVaultStatus(`打开编辑窗口失败：${formatError(error)}`, "bad"),
+          );
+        });
+        tdAction.appendChild(editBtn);
+      } else {
+        tdAction.textContent = "--";
+      }
+      tr.appendChild(tdAction);
+    }
+
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
@@ -2201,6 +2288,11 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
   tdSumAmount.textContent = summary.totalAmountText;
 
   footRow.append(tdSumLabel, tdSumCount, tdSumBefore, tdSumAfter, tdSumAmount);
+  if (showActionCol) {
+    const tdSumAction = document.createElement("td");
+    tdSumAction.textContent = "";
+    footRow.appendChild(tdSumAction);
+  }
   tfoot.appendChild(footRow);
   table.appendChild(tfoot);
 
@@ -2239,12 +2331,21 @@ async function renderHistoryRecordsList() {
   const [events, dailyNavRows] = await Promise.all([getAllEvents(account.id), getDailyNavRows(account.id)]);
   if (renderToken !== state.historyRecordsRenderToken) return;
 
+  const { codes } = collectAccountFundCodes(account, events, { displayCurrencyCode: getDisplayCurrencyCode() });
+  const [historicalNav, historicalFx] = await Promise.all([
+    getHistoricalNavByCodes(codes),
+    getHistoricalFxEntries(),
+  ]);
+  if (renderToken !== state.historyRecordsRenderToken) return;
+
   const fundNames = collectResolvedFundNameMap();
   const displayCurrency = getDisplayCurrencyCode();
   const { rows, counts } = buildHistoryTimelineRows({
     account,
     events,
     dailyNavRows,
+    historicalNav,
+    historicalFx,
     filter: state.historyRecordsFilter,
     displayCurrency,
     fundNames,
@@ -3331,9 +3432,539 @@ function updateModalOpenState() {
     Boolean(el.batchImportModal && !el.batchImportModal.hidden) ||
     !el.groupTargetModal.hidden ||
     !el.archiveModal.hidden ||
-    !el.deleteConfirmModal.hidden;
+    !el.deleteConfirmModal.hidden ||
+    Boolean(el.historyChangeModal && !el.historyChangeModal.hidden) ||
+    Boolean(el.backfillProgressModal && !el.backfillProgressModal.hidden);
   document.body.classList.toggle("modal-open", hasOpenModal);
   updateModalViewport();
+}
+
+function setHistoryChangeError(message = "") {
+  if (!el.historyChangeError) return;
+  const text = String(message || "").trim();
+  el.historyChangeError.textContent = text;
+  el.historyChangeError.hidden = !text;
+}
+
+function updateHistoryChangeAddPreview() {
+  if (state.historyChangeModalMode !== "add") return;
+  const account = getActiveAccount();
+  if (!account) return;
+  const holdingId = String(el.historyChangeHoldingSelect?.value || "").trim();
+  const date = String(el.historyChangeDateInput?.value || "").trim();
+  const beforeUnits = reconstructHoldingUnitsAtDate(state.historyChangeEventsSnapshot, account, holdingId, date);
+  if (el.historyChangeBeforeUnits) {
+    el.historyChangeBeforeUnits.value = formatUnits(beforeUnits);
+  }
+  const afterRaw = Number(el.historyChangeAfterUnits?.value);
+  if (el.historyChangeDeltaPreview) {
+    if (Number.isFinite(afterRaw) && afterRaw >= 0) {
+      const diff = afterRaw - beforeUnits;
+      const sign = diff > 0 ? "+" : diff < 0 ? "-" : "";
+      el.historyChangeDeltaPreview.textContent = `变动份额：${sign}${formatUnits(Math.abs(diff))} 份（保存后将同步更新当前持仓份额及后续快照）`;
+    } else {
+      el.historyChangeDeltaPreview.textContent = "输入变动后份额后将自动计算增减份额。";
+    }
+  }
+}
+
+function closeHistoryChangeModal() {
+  if (!el.historyChangeModal) return;
+  el.historyChangeModal.hidden = true;
+  state.editingHistoryEventId = null;
+  state.historyChangeEventsSnapshot = [];
+  setHistoryChangeError("");
+  updateModalOpenState();
+}
+
+async function openEditHistoryChangeModal(eventId) {
+  if (!state.unlocked || !state.vault) {
+    setVaultStatus("请先解锁后再编辑份额变动", "bad");
+    openUnlockModal();
+    return;
+  }
+  const account = getActiveAccount();
+  if (!account || !el.historyChangeModal) return;
+
+  const events = await getAllEvents(account.id);
+  const bounds = computeEditHoldingChangeBounds(events, account.id, eventId, { todayDate: getLocalDateKey() });
+  if (!bounds.ok) {
+    setVaultStatus(bounds.reason || "无法编辑该条记录", "bad");
+    return;
+  }
+
+  state.historyChangeModalMode = "edit";
+  state.editingHistoryEventId = eventId;
+  state.historyChangeEventsSnapshot = events;
+
+  const ev = bounds.event;
+  const fundNames = collectResolvedFundNameMap();
+  const liveHolding = (account.holdings || []).find((h) => h.id === bounds.holdingId) || null;
+  const code = String(liveHolding?.code || ev?.payload?.holding?.code || ev?.payload?.after?.code || ev?.payload?.before?.code || "").trim();
+  const label = fundNames[code] || liveHolding?.name || ev?.payload?.holding?.name || code || "未命名持仓";
+
+  if (el.historyChangeModalTitle) el.historyChangeModalTitle.textContent = "编辑份额变动记录";
+  if (el.historyChangeModalDesc) {
+    el.historyChangeModalDesc.textContent = "修改变动日期或现金流口径后，跨 30 天全量快照会自动同步份额并重算收益曲线。";
+  }
+
+  if (el.historyChangeHoldingSelect) {
+    el.historyChangeHoldingSelect.innerHTML = "";
+    const opt = document.createElement("option");
+    opt.value = bounds.holdingId;
+    opt.textContent = code ? `${label} (${code})` : label;
+    el.historyChangeHoldingSelect.appendChild(opt);
+    el.historyChangeHoldingSelect.disabled = true;
+  }
+
+  if (el.historyChangeDateInput) {
+    el.historyChangeDateInput.value = ev.date || "";
+    el.historyChangeDateInput.min = bounds.minDate || "";
+    el.historyChangeDateInput.max = bounds.maxDate || getLocalDateKey();
+  }
+
+  if (el.historyChangeDateHint) {
+    const rangeParts = [];
+    if (bounds.minDate) rangeParts.push(`最早 ${bounds.minDate}`);
+    if (bounds.maxDate) rangeParts.push(`最晚 ${bounds.maxDate}`);
+    el.historyChangeDateHint.textContent = rangeParts.length > 0 ? `允许调整范围：${rangeParts.join(" · ")}` : "可调整为任意历史交易日";
+  }
+
+  if (el.historyChangeFlowType) {
+    el.historyChangeFlowType.value = ev?.payload?.cashFlowType === "dividend_reinvest" ? "dividend_reinvest" : "external";
+  }
+
+  const action = String(ev?.payload?.action || "").toUpperCase();
+  let beforeUnits = null;
+  let afterUnits = null;
+  if (action === "UPDATE") {
+    beforeUnits = Number(ev?.payload?.before?.units);
+    afterUnits = Number(ev?.payload?.after?.units);
+  } else if (action === "ADD" || action === "RESTORE") {
+    beforeUnits = 0;
+    afterUnits = Number(ev?.payload?.holding?.units);
+  } else if (action === "DELETE") {
+    beforeUnits = Number(ev?.payload?.holding?.units);
+    afterUnits = 0;
+  }
+
+  if (el.historyChangeBeforeUnits) {
+    el.historyChangeBeforeUnits.value = Number.isFinite(beforeUnits) ? formatUnits(beforeUnits) : "--";
+  }
+  if (el.historyChangeAfterUnits) {
+    el.historyChangeAfterUnits.value = Number.isFinite(afterUnits) ? String(afterUnits) : "";
+    el.historyChangeAfterUnits.readOnly = true;
+    el.historyChangeAfterUnits.disabled = true;
+  }
+  if (el.historyChangeDeltaPreview) {
+    if (Number.isFinite(beforeUnits) && Number.isFinite(afterUnits)) {
+      const diff = afterUnits - beforeUnits;
+      const sign = diff > 0 ? "+" : diff < 0 ? "-" : "";
+      el.historyChangeDeltaPreview.textContent = `该笔份额变动：${sign}${formatUnits(Math.abs(diff))} 份（编辑模式下保留原份额链路，仅调整日期与口径）`;
+    } else {
+      el.historyChangeDeltaPreview.textContent = "编辑模式下仅调整日期、现金流口径与备注。";
+    }
+  }
+  if (el.historyChangeNoteInput) {
+    el.historyChangeNoteInput.value = String(ev?.payload?.note || "");
+  }
+
+  setHistoryChangeError("");
+  el.historyChangeModal.hidden = false;
+  updateModalOpenState();
+}
+
+async function openAddHistoryChangeModal(defaultDate = null) {
+  if (!state.unlocked || !state.vault) {
+    setVaultStatus("请先解锁后再补录份额变动", "bad");
+    openUnlockModal();
+    return;
+  }
+  const account = getActiveAccount();
+  if (!account || !el.historyChangeModal) return;
+
+  const activeHoldings = accountToActiveHoldings(account).filter((h) => {
+    const raw = h?.manualAmount;
+    return raw === null || raw === undefined || raw === "" || !Number.isFinite(Number(raw));
+  });
+  if (activeHoldings.length === 0) {
+    setVaultStatus("当前账户没有按份额计量的基金持仓可补录", "bad");
+    return;
+  }
+
+  const events = await getAllEvents(account.id);
+  state.historyChangeModalMode = "add";
+  state.editingHistoryEventId = null;
+  state.historyChangeEventsSnapshot = events;
+
+  const fundNames = collectResolvedFundNameMap();
+  if (el.historyChangeModalTitle) el.historyChangeModalTitle.textContent = "补录历史份额变动";
+  if (el.historyChangeModalDesc) {
+    el.historyChangeModalDesc.textContent = "适用于漏记加减仓或分红再投资；保存后会写入该日记录、同步后续快照并更新当前份额。";
+  }
+
+  if (el.historyChangeHoldingSelect) {
+    el.historyChangeHoldingSelect.innerHTML = "";
+    activeHoldings.forEach((h) => {
+      const opt = document.createElement("option");
+      opt.value = h.id;
+      const label = fundNames[h.code] || h.name || h.code || "未命名持仓";
+      opt.textContent = h.code ? `${label} (${h.code})` : label;
+      el.historyChangeHoldingSelect.appendChild(opt);
+    });
+    el.historyChangeHoldingSelect.disabled = false;
+  }
+
+  const today = getLocalDateKey();
+  const fullSnapshots = events.filter((item) => item.type === "FULL_SNAPSHOT" && !item.previewTag);
+  const earliestSnapshotDate = fullSnapshots[0]?.date || "";
+  const chosenDate = defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(defaultDate) && defaultDate <= today ? defaultDate : today;
+
+  if (el.historyChangeDateInput) {
+    el.historyChangeDateInput.value = earliestSnapshotDate && chosenDate < earliestSnapshotDate ? earliestSnapshotDate : chosenDate;
+    el.historyChangeDateInput.min = earliestSnapshotDate;
+    el.historyChangeDateInput.max = today;
+  }
+  if (el.historyChangeDateHint) {
+    el.historyChangeDateHint.textContent = earliestSnapshotDate
+      ? `补录日期须在 ${earliestSnapshotDate} 至 ${today} 之间，且不早于该基金已有最新变动日`
+      : `补录日期不能晚于今天（${today}）`;
+  }
+
+  if (el.historyChangeFlowType) {
+    el.historyChangeFlowType.value = "external";
+  }
+  if (el.historyChangeAfterUnits) {
+    el.historyChangeAfterUnits.readOnly = false;
+    el.historyChangeAfterUnits.disabled = false;
+    el.historyChangeAfterUnits.value = "";
+  }
+  if (el.historyChangeNoteInput) {
+    el.historyChangeNoteInput.value = "";
+  }
+
+  updateHistoryChangeAddPreview();
+  setHistoryChangeError("");
+  el.historyChangeModal.hidden = false;
+  updateModalOpenState();
+}
+
+async function submitHistoryChangeModal() {
+  const account = getActiveAccount();
+  if (!account) return;
+  const events = await getAllEvents(account.id);
+  const todayDate = getLocalDateKey();
+  const dateValue = String(el.historyChangeDateInput?.value || "").trim();
+  const flowType = String(el.historyChangeFlowType?.value || "external").trim();
+  const note = String(el.historyChangeNoteInput?.value || "").trim();
+
+  if (state.historyChangeModalMode === "edit") {
+    const plan = planEditHoldingChangeEvent(events, account.id, state.editingHistoryEventId, {
+      newDate: dateValue,
+      newCashFlowType: flowType,
+      newNote: note,
+      todayDate,
+    });
+    if (!plan.ok) {
+      setHistoryChangeError(plan.reason || "保存失败");
+      return;
+    }
+
+    await replaceAccountEvents(account.id, plan.nextEvents);
+    scheduleSync();
+    closeHistoryChangeModal();
+    const msg =
+      plan.patchedSnapshotCount > 0
+        ? `份额变动记录已更新（同步修正 ${plan.patchedSnapshotCount} 条历史快照）`
+        : "份额变动记录已更新";
+    setVaultStatus(msg, "good");
+    setPerformanceStatus(msg, "good");
+    void renderHistoryRecordsList();
+    void renderPerformanceOnly();
+    return;
+  }
+
+  const holdingId = String(el.historyChangeHoldingSelect?.value || "").trim();
+  const afterUnits = Number(el.historyChangeAfterUnits?.value);
+  const plan = planInsertHoldingChangeEvent(events, account, {
+    date: dateValue,
+    holdingId,
+    afterUnits,
+    cashFlowType: flowType,
+    note,
+    todayDate,
+  });
+  if (!plan.ok) {
+    setHistoryChangeError(plan.reason || "补录失败");
+    return;
+  }
+
+  await replaceAccountEvents(account.id, plan.nextEvents);
+  const liveHolding = (account.holdings || []).find((h) => h.id === holdingId);
+  if (liveHolding) {
+    liveHolding.units = plan.afterUnits;
+    liveHolding.updatedAt = nowIso();
+  }
+  await persistLocalNow();
+  scheduleSync();
+  closeHistoryChangeModal();
+
+  const msg = `已补录 ${dateValue} 份额变动（${formatUnits(plan.beforeUnits)} → ${formatUnits(plan.afterUnits)}）`;
+  setVaultStatus(msg, "good");
+  setPerformanceStatus(msg, "good");
+  renderDashboardOnly();
+  void renderHistoryRecordsList();
+  void renderPerformanceOnly();
+}
+
+function readBackfillCoverageMeta() {
+  const raw = getConfigValue(HISTORICAL_BACKFILL_META_KEY, null);
+  return raw && typeof raw === "object" ? raw : { funds: {}, fx: null };
+}
+
+function updatePerformanceBackfillMetaText(codes = []) {
+  const locked = !state.unlocked || !state.vault;
+  if (el.performanceBackfillBtn) el.performanceBackfillBtn.disabled = locked || state.backfillInFlight;
+  if (el.performanceForceBackfillBtn) el.performanceForceBackfillBtn.disabled = locked || state.backfillInFlight;
+  if (el.performanceAddChangeBtn) el.performanceAddChangeBtn.disabled = locked || state.backfillInFlight;
+  if (el.historyAddChangeBtn) el.historyAddChangeBtn.disabled = locked;
+  if (!el.performanceBackfillMeta) return;
+  if (locked) {
+    el.performanceBackfillMeta.textContent = "解锁后可回补本地官方历史净值";
+    return;
+  }
+  const uniqueCodes = [...new Set((Array.isArray(codes) ? codes : []).filter((c) => /^[0-9]{6}$/.test(String(c || ""))))];
+  if (uniqueCodes.length === 0) {
+    el.performanceBackfillMeta.textContent = "当前账户暂无可回补的 6 位代码公募基金";
+    return;
+  }
+  const meta = readBackfillCoverageMeta();
+  const fundsMeta = meta?.funds || {};
+  let coveredCount = 0;
+  let latestNavDate = "";
+  uniqueCodes.forEach((code) => {
+    const info = fundsMeta[code];
+    if (info?.coveredStart && info?.coveredEnd) {
+      coveredCount += 1;
+      if (info.latestNavDate && (!latestNavDate || info.latestNavDate > latestNavDate)) {
+        latestNavDate = info.latestNavDate;
+      }
+    }
+  });
+  if (coveredCount === 0) {
+    el.performanceBackfillMeta.textContent = `本地官方净值尚未回补（共 ${uniqueCodes.length} 只基金可回补）`;
+    return;
+  }
+  const dateSuffix = latestNavDate ? ` · 最新净值 ${latestNavDate}` : "";
+  el.performanceBackfillMeta.textContent = `本地已缓存 ${coveredCount}/${uniqueCodes.length} 只基金官方净值${dateSuffix}`;
+}
+
+function openBackfillProgressModal({ title = "正在回补历史净值", text = "正在准备任务...", detail = "--", percent = 0 } = {}) {
+  if (!el.backfillProgressModal) return;
+  if (el.backfillProgressTitle) el.backfillProgressTitle.textContent = title;
+  if (el.backfillProgressText) el.backfillProgressText.textContent = text;
+  if (el.backfillProgressDetail) el.backfillProgressDetail.textContent = detail;
+  if (el.backfillProgressBar) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    el.backfillProgressBar.style.width = `${clamped}%`;
+    el.backfillProgressBar.parentElement?.setAttribute("aria-valuenow", String(clamped));
+  }
+  if (el.backfillCancelBtn) {
+    el.backfillCancelBtn.disabled = false;
+    el.backfillCancelBtn.textContent = "取消回补";
+  }
+  el.backfillProgressModal.hidden = false;
+  updateModalOpenState();
+}
+
+function updateBackfillProgressModal({ text, detail, percent } = {}) {
+  if (text !== undefined && el.backfillProgressText) el.backfillProgressText.textContent = text;
+  if (detail !== undefined && el.backfillProgressDetail) el.backfillProgressDetail.textContent = detail;
+  if (percent !== undefined && el.backfillProgressBar) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    el.backfillProgressBar.style.width = `${clamped}%`;
+    el.backfillProgressBar.parentElement?.setAttribute("aria-valuenow", String(clamped));
+  }
+}
+
+function closeBackfillProgressModal() {
+  if (!el.backfillProgressModal) return;
+  el.backfillProgressModal.hidden = true;
+  updateModalOpenState();
+}
+
+async function runHistoricalNavBackfill({ force = false } = {}) {
+  if (!state.unlocked || !state.vault) {
+    setPerformanceStatus("请先解锁后再回补历史净值", "bad");
+    openUnlockModal();
+    return;
+  }
+  if (state.backfillInFlight) return;
+
+  const account = getActiveAccount();
+  if (!account) {
+    setPerformanceStatus("当前没有可用账户", "bad");
+    return;
+  }
+
+  const rawEvents = await getAllEvents(account.id);
+  const events = buildPerformanceEventsForAccount(rawEvents, account.id);
+  const { codes, needsFx } = collectAccountFundCodes(account, events, { displayCurrencyCode: getDisplayCurrencyCode() });
+  if (codes.length === 0) {
+    setPerformanceStatus("当前账户没有 6 位基金代码可拉取官方历史净值", "normal");
+    updatePerformanceBackfillMetaText(codes);
+    return;
+  }
+
+  const todayDate = getLocalDateKey();
+  const availableDates = buildPerformanceAvailableDates(events);
+  const resolved = resolvePerformanceRange(availableDates.length > 0 ? availableDates : [todayDate]);
+  const rangeStart = el.performanceStartDateInput?.value || resolved.start || todayDate;
+  const rangeEnd = el.performanceEndDateInput?.value || resolved.end || todayDate;
+
+  const prevMeta = readBackfillCoverageMeta();
+  const plan = planHistoricalBackfill({
+    codes,
+    needsFx,
+    rangeStart,
+    rangeEnd,
+    todayDate,
+    coverageMeta: prevMeta,
+    force,
+  });
+
+  if (plan.totalTasks === 0) {
+    setPerformanceStatus(`所选区间（${rangeStart} 至 ${rangeEnd}）官方历史净值均已回补，无需重复拉取`, "good");
+    updatePerformanceBackfillMetaText(codes);
+    return;
+  }
+
+  const controller = new AbortController();
+  state.backfillInFlight = true;
+  state.backfillAbortController = controller;
+  const fundNames = collectResolvedFundNameMap();
+
+  openBackfillProgressModal({
+    title: force ? "正在强制重拉历史净值" : "正在回补历史净值",
+    text: `准备拉取 ${plan.fundTasks.length} 只基金${plan.fxTask ? "与历史汇率" : ""}...`,
+    detail: `区间：${rangeStart} 至 ${rangeEnd}${plan.skippedCodes.length > 0 ? ` · 已跳过 ${plan.skippedCodes.length} 只已覆盖基金` : ""}`,
+    percent: 2,
+  });
+
+  const fundResults = [];
+  let fxResult = null;
+  let totalRowsSaved = 0;
+  let failedCount = 0;
+  let aborted = false;
+  let completedTasks = 0;
+
+  try {
+    for (const task of plan.fundTasks) {
+      if (controller.signal.aborted) {
+        aborted = true;
+        break;
+      }
+      const displayName = fundNames[task.code] || task.code;
+      updateBackfillProgressModal({
+        text: `(${completedTasks + 1}/${plan.totalTasks}) 正在拉取 ${displayName} (${task.code})...`,
+        detail: `拉取区间：${task.fetchStart} 至 ${task.fetchEnd} · 已写入 ${totalRowsSaved} 条净值`,
+        percent: Math.max(5, (completedTasks / plan.totalTasks) * 100),
+      });
+
+      try {
+        const res = await fetchHistoricalNavSeries(task.code, {
+          startDate: task.fetchStart,
+          endDate: task.fetchEnd,
+          knownName: displayName,
+          signal: controller.signal,
+        });
+        const written = await upsertHistoricalNavEntries(res.rows);
+        totalRowsSaved += written;
+        fundResults.push({
+          ok: written > 0,
+          code: task.code,
+          coveredStart: task.fetchStart,
+          coveredEnd: task.fetchEnd,
+          latestNavDate: res.latestNavDate,
+          rowCount: written,
+        });
+        if (written === 0) {
+          failedCount += 1;
+        }
+      } catch (error) {
+        if (error?.name === "AbortError" || controller.signal.aborted) {
+          aborted = true;
+          break;
+        }
+        failedCount += 1;
+        fundResults.push({ ok: false, code: task.code, error: formatError(error) });
+      }
+
+      completedTasks += 1;
+      updateBackfillProgressModal({
+        percent: Math.min(98, (completedTasks / plan.totalTasks) * 100),
+      });
+    }
+
+    if (!aborted && plan.fxTask) {
+      updateBackfillProgressModal({
+        text: `(${completedTasks + 1}/${plan.totalTasks}) 正在拉取历史汇率...`,
+        detail: `拉取区间：${plan.fxTask.fetchStart} 至 ${plan.fxTask.fetchEnd} · 已写入 ${totalRowsSaved} 条净值`,
+        percent: Math.max(10, (completedTasks / plan.totalTasks) * 100),
+      });
+      try {
+        const fxRes = await fetchHistoricalFxSeries({
+          startDate: plan.fxTask.fetchStart,
+          endDate: plan.fxTask.fetchEnd,
+          signal: controller.signal,
+        });
+        const fxWritten = await upsertHistoricalFxEntries(fxRes.rows);
+        fxResult = {
+          ok: fxWritten > 0,
+          coveredStart: plan.fxTask.fetchStart,
+          coveredEnd: plan.fxTask.fetchEnd,
+          latestFxDate: fxRes.latestFxDate,
+          rowCount: fxWritten,
+        };
+      } catch (error) {
+        if (error?.name === "AbortError" || controller.signal.aborted) {
+          aborted = true;
+        } else {
+          fxResult = { ok: false, error: formatError(error) };
+        }
+      }
+      completedTasks += 1;
+    }
+
+    const nextMeta = mergeBackfillCoverageMeta(prevMeta, {
+      fundResults,
+      fxResult,
+      rangeStart,
+      rangeEnd,
+      updatedAt: nowIso(),
+    });
+    await setConfigValue(HISTORICAL_BACKFILL_META_KEY, nextMeta);
+    updateBackfillProgressModal({ percent: 100, text: aborted ? "已取消，正在刷新曲线..." : "回补完成，正在重算收益曲线..." });
+  } finally {
+    state.backfillInFlight = false;
+    state.backfillAbortController = null;
+    closeBackfillProgressModal();
+  }
+
+  const succeededFunds = fundResults.filter((r) => r.ok).length;
+  updatePerformanceBackfillMetaText(codes);
+  await renderPerformanceOnly();
+  void renderHistoryRecordsList();
+
+  if (aborted) {
+    setPerformanceStatus(`已取消回补，已保留已拉取的 ${succeededFunds} 只基金（${totalRowsSaved} 条净值）`, "normal");
+  } else {
+    const parts = [`历史净值回补完成：更新 ${succeededFunds} 只基金（${totalRowsSaved} 条）`];
+    if (plan.skippedCodes.length > 0) parts.push(`跳过已覆盖 ${plan.skippedCodes.length} 只`);
+    if (fxResult?.ok) parts.push(`汇率 ${fxResult.rowCount} 天`);
+    if (failedCount > 0) parts.push(`${failedCount} 只未获取到官方历史（可能为海外互认基金或无历史数据）`);
+    setPerformanceStatus(parts.join(" · "), failedCount > 0 && succeededFunds === 0 ? "bad" : "good");
+  }
 }
 
 function updateModalViewport() {
@@ -6769,6 +7400,7 @@ function clearPerformancePanel(message = "解锁后可查看收益率曲线。",
   if (el.performanceNotes) {
     el.performanceNotes.innerHTML = "";
   }
+  updatePerformanceBackfillMetaText([]);
   drawEmptyPerformanceChart(message);
 }
 
@@ -6889,16 +7521,33 @@ async function renderPerformanceOnly() {
   const rawEvents = await getAllEvents(account.id);
   const events = buildPerformanceEventsForAccount(rawEvents, account.id);
   if (renderToken !== state.performanceRenderToken) return;
+
+  const { codes } = collectAccountFundCodes(account, events, { displayCurrencyCode: getDisplayCurrencyCode() });
+  const [historicalNav, historicalFx] = await Promise.all([
+    getHistoricalNavByCodes(codes),
+    getHistoricalFxEntries(),
+  ]);
+  if (renderToken !== state.performanceRenderToken) return;
+
+  updatePerformanceBackfillMetaText(codes);
+
   state.performanceChangesByDate = extractHoldingChangesByDate(account, events, {
     fundNames: collectResolvedFundNameMap(),
     livePrices: collectLivePriceBook(),
     liveFx: state.fxSnapshot?.rates || null,
+    historicalNav,
+    historicalFx,
     displayCurrency: getDisplayCurrencyCode(),
   });
 
   const catalog = buildPerformanceScopeCatalog({ account, events });
   syncPerformanceScopeTargetOptions(catalog);
-  const availableDates = buildPerformanceAvailableDates(events);
+  const eventDates = buildPerformanceAvailableDates(events);
+  const earliestEventDate = eventDates[0] || "";
+  const histDates = earliestEventDate
+    ? [...new Set(historicalNav.map((row) => row.date).filter((d) => d && d >= earliestEventDate))]
+    : [];
+  const availableDates = [...new Set([...eventDates, ...histDates])].sort((a, b) => a.localeCompare(b));
   if (availableDates.length === 0) {
     clearPerformancePanel("历史记录还不足以生成收益率曲线");
     return;
@@ -6912,6 +7561,10 @@ async function renderPerformanceOnly() {
   const report = computePerformanceReport({
     accountId: account.id,
     events,
+    historicalNav,
+    historicalFx,
+    todayDate: getLocalDateKey(),
+    preferLiveToday: isLatestPriceMode(),
     scope,
     rangeStart: start,
     rangeEnd: end,
@@ -8175,6 +8828,52 @@ function bindEvents() {
     });
   });
 
+  el.historyAddChangeBtn?.addEventListener("click", () => {
+    openAddHistoryChangeModal().catch((error) => setVaultStatus(`打开补录窗口失败：${formatError(error)}`, "bad"));
+  });
+
+  el.performanceBackfillBtn?.addEventListener("click", () => {
+    runHistoricalNavBackfill({ force: false }).catch((error) =>
+      setPerformanceStatus(`回补历史净值失败：${formatError(error)}`, "bad"),
+    );
+  });
+
+  el.performanceForceBackfillBtn?.addEventListener("click", () => {
+    runHistoricalNavBackfill({ force: true }).catch((error) =>
+      setPerformanceStatus(`强制重拉历史净值失败：${formatError(error)}`, "bad"),
+    );
+  });
+
+  el.performanceAddChangeBtn?.addEventListener("click", () => {
+    openAddHistoryChangeModal(state.performanceSelectedPointDate || null).catch((error) =>
+      setPerformanceStatus(`打开补录窗口失败：${formatError(error)}`, "bad"),
+    );
+  });
+
+  el.backfillCancelBtn?.addEventListener("click", () => {
+    if (state.backfillAbortController && !state.backfillAbortController.signal.aborted) {
+      state.backfillAbortController.abort();
+      if (el.backfillCancelBtn) {
+        el.backfillCancelBtn.disabled = true;
+        el.backfillCancelBtn.textContent = "正在取消...";
+      }
+      updateBackfillProgressModal({ text: "正在取消，等待当前请求结束..." });
+    }
+  });
+
+  el.historyChangeHoldingSelect?.addEventListener("change", () => updateHistoryChangeAddPreview());
+  el.historyChangeDateInput?.addEventListener("change", () => updateHistoryChangeAddPreview());
+  el.historyChangeAfterUnits?.addEventListener("input", () => updateHistoryChangeAddPreview());
+  el.historyChangeCancelBtn?.addEventListener("click", () => closeHistoryChangeModal());
+  el.historyChangeSaveBtn?.addEventListener("click", () => {
+    submitHistoryChangeModal().catch((error) => setHistoryChangeError(formatError(error)));
+  });
+  el.historyChangeModal?.addEventListener("click", (event) => {
+    if (event.target === el.historyChangeModal) {
+      closeHistoryChangeModal();
+    }
+  });
+
   el.seedPreviewHistoryBtn?.addEventListener("click", () => {
     seedPerformancePreviewHistory().catch((error) => setVaultStatus(`生成演示历史失败：${formatError(error)}`, "bad"));
   });
@@ -8334,6 +9033,13 @@ function bindEvents() {
 
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (el.backfillProgressModal && !el.backfillProgressModal.hidden) {
+      return;
+    }
+    if (el.historyChangeModal && !el.historyChangeModal.hidden) {
+      closeHistoryChangeModal();
+      return;
+    }
     if (!el.deleteConfirmModal.hidden) {
       closeDeleteConfirmModal();
       return;

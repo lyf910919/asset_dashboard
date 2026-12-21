@@ -20,6 +20,22 @@ function formatDateYmd(date) {
   return `${year}-${month}-${day}`;
 }
 
+export function formatTimestampShanghaiYmd(ms) {
+  const num = Number(ms);
+  if (!Number.isFinite(num)) return null;
+  const shifted = new Date(num + 8 * 60 * 60 * 1000);
+  if (Number.isNaN(shifted.getTime())) return null;
+  return shifted.toISOString().slice(0, 10);
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    const err = new Error("已取消回补");
+    err.name = "AbortError";
+    throw err;
+  }
+}
+
 function getOverseasFundDateRange() {
   const end = new Date();
   const start = new Date(end);
@@ -251,17 +267,20 @@ async function fetchNavJsonp(code) {
   };
 }
 
-async function fetchMobileNavJson(code) {
+async function fetchMobileNavJson(code, { pageIndex = 1, pageSize = 1, signal = null } = {}) {
   const params = new URLSearchParams({
     FCODE: code,
-    pageIndex: "1",
-    pageSize: "1",
+    pageIndex: String(pageIndex),
+    pageSize: String(pageSize),
     deviceid: "qdii-dashboard",
     plat: "Iphone",
     product: "EFund",
     version: "6.5.8",
   });
-  const response = await fetch(`https://fundmobapi.eastmoney.com/FundMNewApi/FundMNHisNetList?${params.toString()}`);
+  const response = await fetch(`https://fundmobapi.eastmoney.com/FundMNewApi/FundMNHisNetList?${params.toString()}`, {
+    cache: "no-store",
+    ...(signal ? { signal } : {}),
+  });
   if (!response.ok) throw new Error("移动端净值接口异常");
   const payload = await response.json();
   if (String(payload?.ErrCode ?? payload?.ErrorCode ?? "") !== "0" || !Array.isArray(payload?.Datas)) {
@@ -359,12 +378,46 @@ function parsePingzhongTrend(list) {
     .find((item) => Number.isFinite(parseFloatSafe(item?.y)) && Number.isFinite(Number(item?.x)));
   if (!latest) return null;
 
-  const date = new Date(Number(latest.x));
   return {
     nav: parseFloatSafe(latest.y),
-    navDate: Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10),
+    navDate: formatTimestampShanghaiYmd(latest.x),
     navChangePct: parseFloatSafe(latest.equityReturn),
   };
+}
+
+export function parsePingzhongHistoricalSeries(code, netWorthTrend = [], acWorthTrend = [], fundName = "") {
+  const normalizedCode = String(code || "").trim();
+  const acByDate = new Map();
+  if (Array.isArray(acWorthTrend)) {
+    acWorthTrend.forEach((item) => {
+      if (!Array.isArray(item) || item.length < 2) return;
+      const date = formatTimestampShanghaiYmd(item[0]);
+      const navAcc = parseFloatSafe(item[1]);
+      if (date && Number.isFinite(navAcc)) {
+        acByDate.set(date, navAcc);
+      }
+    });
+  }
+
+  const currency = inferCurrencyCodeFromText(fundName) || "CNY";
+  const byDate = new Map();
+  if (Array.isArray(netWorthTrend)) {
+    netWorthTrend.forEach((item) => {
+      const date = formatTimestampShanghaiYmd(item?.x);
+      const nav = parseFloatSafe(item?.y);
+      if (!date || !Number.isFinite(nav) || nav <= 0) return;
+      byDate.set(date, {
+        code: normalizedCode,
+        date,
+        nav,
+        navAcc: acByDate.get(date) ?? null,
+        currency,
+        source: "HISTORICAL_NAV",
+      });
+    });
+  }
+
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
 }
 
 function parseAccumulatedWorth(list) {
@@ -705,6 +758,15 @@ export async function fetchFundSnapshots(codes, { preferredSources = {}, knownNa
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = FX_TIMEOUT_MS) {
   const controller = new AbortController();
+  const callerSignal = options?.signal || null;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -713,8 +775,18 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = FX_TIMEOUT_MS) {
       ...options,
       signal: controller.signal,
     });
+  } catch (error) {
+    if (callerSignal?.aborted) {
+      const abortErr = new Error("已取消回补");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    throw error;
   } finally {
     clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    }
   }
 }
 
@@ -796,6 +868,253 @@ function normalizeJsdelivrPayload(payload) {
     stale: false,
     rates,
   };
+}
+
+async function fetchPingzhongFullData(code, { signal = null } = {}) {
+  throwIfAborted(signal);
+  return enqueuePingzhong(async () => {
+    throwIfAborted(signal);
+    await loadScript(`https://fund.eastmoney.com/pingzhongdata/${code}.js?v=${Date.now()}`);
+    throwIfAborted(signal);
+    const name = typeof window.fS_name === "string" ? window.fS_name.trim() : "";
+    const resolvedCode = typeof window.fS_code === "string" ? window.fS_code.trim() : "";
+    const rawTrend = Array.isArray(window.Data_netWorthTrend) ? window.Data_netWorthTrend : [];
+    const rawAcTrend = Array.isArray(window.Data_ACWorthTrend) ? window.Data_ACWorthTrend : [];
+    cleanupGlobal("fS_name");
+    cleanupGlobal("fS_code");
+    cleanupGlobal("Data_netWorthTrend");
+    cleanupGlobal("Data_ACWorthTrend");
+
+    if (resolvedCode && resolvedCode !== code) {
+      throw new Error("基金脚本返回代码不匹配");
+    }
+
+    const rows = parsePingzhongHistoricalSeries(code, rawTrend, rawAcTrend, name);
+    return {
+      code,
+      name: name || null,
+      currency: inferCurrencyCodeFromText(name) || "CNY",
+      rows,
+    };
+  });
+}
+
+async function fetchLsjzHistoryFallback(code, { startDate, endDate, signal = null } = {}) {
+  const byDate = new Map();
+  let pageIndex = 1;
+  const pageSize = 20;
+  const maxPages = 25;
+
+  while (pageIndex <= maxPages) {
+    throwIfAborted(signal);
+    const payload = await loadJsonp(
+      `https://api.fund.eastmoney.com/f10/lsjz?fundCode=${encodeURIComponent(code)}&pageIndex=${pageIndex}&pageSize=${pageSize}&startDate=${encodeURIComponent(startDate || "")}&endDate=${encodeURIComponent(endDate || "")}`,
+      "callback",
+    );
+    const list = Array.isArray(payload?.Data?.LSJZList) ? payload.Data.LSJZList : [];
+    if (list.length === 0) break;
+
+    list.forEach((item) => {
+      const date = String(item?.FSRQ || "").trim();
+      const nav = parseFloatSafe(item?.DWJZ);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(nav) || nav <= 0) return;
+      if (startDate && date < startDate) return;
+      if (endDate && date > endDate) return;
+      byDate.set(date, {
+        code,
+        date,
+        nav,
+        navAcc: parseFloatSafe(item?.LJJZ),
+        currency: "CNY",
+        source: "HISTORICAL_NAV",
+      });
+    });
+
+    const totalCount = Number(payload?.TotalCount || 0);
+    if (list.length < pageSize || (totalCount > 0 && pageIndex * pageSize >= totalCount)) {
+      break;
+    }
+    pageIndex += 1;
+  }
+
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function diffCalendarDays(startDate, endDate) {
+  const s = new Date(`${startDate}T00:00:00`).getTime();
+  const e = new Date(`${endDate}T00:00:00`).getTime();
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return 999;
+  return Math.max(0, Math.round((e - s) / (24 * 60 * 60 * 1000)));
+}
+
+export async function fetchHistoricalNavSeries(code, { startDate = null, endDate = null, knownName = "", signal = null } = {}) {
+  const normalizedCode = String(code || "").trim();
+  if (!isFundCode(normalizedCode)) {
+    throw new Error("基金代码必须是 6 位数字");
+  }
+  throwIfAborted(signal);
+
+  const byDate = new Map();
+  let resolvedName = String(knownName || "").trim() || null;
+  let resolvedCurrency = inferCurrencyCodeFromText(resolvedName || "") || "CNY";
+  const spanDays = startDate && endDate ? diffCalendarDays(startDate, endDate) : 999;
+
+  // For short incremental spans (<= 14 calendar days), try fast mobile history API first
+  if (spanDays <= 14) {
+    try {
+      const mobilePayload = await fetchMobileNavJson(normalizedCode, { pageIndex: 1, pageSize: 20, signal });
+      const list = Array.isArray(mobilePayload?.Datas) ? mobilePayload.Datas : [];
+      list.forEach((item) => {
+        const date = String(item?.FSRQ || "").trim();
+        const nav = parseFloatSafe(item?.DWJZ);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(nav) || nav <= 0) return;
+        if (startDate && date < startDate) return;
+        if (endDate && date > endDate) return;
+        byDate.set(date, {
+          code: normalizedCode,
+          date,
+          nav,
+          navAcc: parseFloatSafe(item?.LJJZ),
+          currency: resolvedCurrency,
+          source: "HISTORICAL_NAV",
+        });
+      });
+      if (byDate.size > 0) {
+        const rows = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+        return {
+          code: normalizedCode,
+          name: resolvedName,
+          currency: resolvedCurrency,
+          rows,
+          latestNavDate: rows[rows.length - 1]?.date || null,
+        };
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+    }
+  }
+
+  let pingzhongLoaded = false;
+  try {
+    const full = await fetchPingzhongFullData(normalizedCode, { signal });
+    if (full?.name) {
+      resolvedName = full.name;
+      resolvedCurrency = full.currency || resolvedCurrency;
+    }
+    (full?.rows || []).forEach((row) => {
+      if (startDate && row.date < startDate) return;
+      if (endDate && row.date > endDate) return;
+      byDate.set(row.date, row);
+    });
+    pingzhongLoaded = (full?.rows || []).length > 0;
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+  }
+
+  // Merge latest 10 trading days from mobile NAV API when range reaches near today (pingzhongdata can lag by hours)
+  const todayYmd = formatDateYmd(new Date());
+  if (!endDate || diffCalendarDays(endDate, todayYmd) <= 10) {
+    try {
+      const recentPayload = await fetchMobileNavJson(normalizedCode, { pageIndex: 1, pageSize: 10, signal });
+      (Array.isArray(recentPayload?.Datas) ? recentPayload.Datas : []).forEach((item) => {
+        const date = String(item?.FSRQ || "").trim();
+        const nav = parseFloatSafe(item?.DWJZ);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(nav) || nav <= 0) return;
+        if (startDate && date < startDate) return;
+        if (endDate && date > endDate) return;
+        byDate.set(date, {
+          code: normalizedCode,
+          date,
+          nav,
+          navAcc: parseFloatSafe(item?.LJJZ),
+          currency: resolvedCurrency,
+          source: "HISTORICAL_NAV",
+        });
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+    }
+  }
+
+  if (!pingzhongLoaded && byDate.size === 0) {
+    const lsjzRows = await fetchLsjzHistoryFallback(normalizedCode, { startDate, endDate, signal });
+    lsjzRows.forEach((row) => {
+      byDate.set(row.date, { ...row, currency: resolvedCurrency });
+    });
+  }
+
+  const rows = [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+  return {
+    code: normalizedCode,
+    name: resolvedName,
+    currency: resolvedCurrency,
+    rows,
+    latestNavDate: rows[rows.length - 1]?.date || null,
+  };
+}
+
+export function normalizeFrankfurterHistoricalPayload(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("历史汇率接口返回为空");
+  }
+
+  const rows = [];
+  if (payload?.rates && typeof payload.rates === "object") {
+    if (payload.date && /^\d{4}-\d{2}-\d{2}$/.test(String(payload.date)) && !payload.start_date) {
+      const rates = { USD: 1 };
+      Object.entries(payload.rates).forEach(([currency, rate]) => {
+        const normalized = normalizeCurrencyCode(currency);
+        const value = parseFloatSafe(rate);
+        if (normalized && Number.isFinite(value) && value > 0) {
+          rates[normalized] = value;
+        }
+      });
+      if (Number.isFinite(rates.CNY) && rates.CNY > 0) {
+        rows.push({ date: String(payload.date), rates, provider: "ECB" });
+      }
+    } else {
+      Object.entries(payload.rates).forEach(([dateKey, dayRates]) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey)) || !dayRates || typeof dayRates !== "object") return;
+        const rates = { USD: 1 };
+        Object.entries(dayRates).forEach(([currency, rate]) => {
+          const normalized = normalizeCurrencyCode(currency);
+          const value = parseFloatSafe(rate);
+          if (normalized && Number.isFinite(value) && value > 0) {
+            rates[normalized] = value;
+          }
+        });
+        if (Number.isFinite(rates.CNY) && rates.CNY > 0) {
+          rows.push({ date: String(dateKey), rates, provider: "ECB" });
+        }
+      });
+    }
+  }
+
+  rows.sort((left, right) => left.date.localeCompare(right.date));
+  return {
+    provider: "ECB",
+    rows,
+    latestFxDate: rows[rows.length - 1]?.date || null,
+  };
+}
+
+export async function fetchHistoricalFxSeries({ startDate, endDate, signal = null } = {}) {
+  if (!startDate || !endDate || startDate > endDate) {
+    return { provider: "ECB", rows: [], latestFxDate: null };
+  }
+  throwIfAborted(signal);
+  const path = startDate === endDate ? startDate : `${startDate}..${endDate}`;
+  const url = `https://api.frankfurter.dev/v1/${encodeURIComponent(path)}?base=USD&symbols=AUD,CAD,CNY,EUR,GBP,HKD,JPY,SGD`;
+  const response = await fetchWithTimeout(
+    url,
+    signal ? { signal } : {},
+    10000,
+  );
+  if (!response.ok) {
+    throw new Error(`历史汇率接口 HTTP ${response.status}`);
+  }
+  const payload = await response.json();
+  return normalizeFrankfurterHistoricalPayload(payload);
 }
 
 export async function fetchDirectFxSnapshot() {

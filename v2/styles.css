@@ -189,6 +189,101 @@ body.modal-open {
   flex: 1 1 220px;
 }
 
+.performance-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 10px;
+  border: 1px dashed #d6e4ea;
+  border-radius: 8px;
+  background: rgba(248, 251, 252, 0.9);
+}
+
+.performance-backfill-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.history-records-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.change-reinvest-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e8f5ee;
+  color: #157a4d;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.change-note-line {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.change-edit-btn {
+  padding: 3px 7px;
+  border: 1px solid #cadbe3;
+  border-radius: 6px;
+  background: #fff;
+  color: #204958;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.change-edit-btn:hover {
+  background: #edf5f8;
+}
+
+.backfill-progress-backdrop {
+  z-index: 1200;
+}
+
+.backfill-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #e3edf1;
+  overflow: hidden;
+  margin: 12px 0 8px;
+}
+
+.backfill-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2b8fb8, #1c6e8c);
+  transition: width 0.2s ease;
+}
+
+.backfill-progress-text {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink, #163038);
+}
+
+.field-grid.two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .summary-grid.performance-summary-grid {
   margin-top: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));

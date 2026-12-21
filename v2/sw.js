@@ -1,4 +1,4 @@
-const ASSET_VERSION = "20261219-interval-pnl";
+const ASSET_VERSION = "20261221-backfill-history";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",
@@ -6,11 +6,12 @@ const ASSET_LIST = [
   `./styles.css?v=${ASSET_VERSION}`,
   "./workspace.css?v=20261203-basis",
   `./app.js?v=${ASSET_VERSION}`,
-  "./lib/storage.js?v=20260730-hkdiv-watch",
-  `./lib/market.js?v=20261203-fundname`,
+  `./lib/storage.js?v=${ASSET_VERSION}`,
+  `./lib/market.js?v=${ASSET_VERSION}`,
   `./lib/batch-import.js?v=20261208-batch-import`,
-  "./lib/history-log.js?v=20261214-change-table",
-  "./lib/gist.js?v=20260730-hkdiv-watch",
+  `./lib/history-log.js?v=${ASSET_VERSION}`,
+  `./lib/history-edit.js?v=${ASSET_VERSION}`,
+  `./lib/gist.js?v=${ASSET_VERSION}`,
   `./lib/performance.js?v=${ASSET_VERSION}`,
   "./icon.svg",
   "./navigation.svg",

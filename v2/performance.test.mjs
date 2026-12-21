@@ -282,4 +282,91 @@ assert.ok(Math.abs(sameDayBaselineFlowReport.summary.totalPnl - 15) < 1e-10);
 assert.ok(Math.abs(sameDayBaselineFlowReport.points[1].dailyPnl - 15) < 1e-10);
 assert.ok(Math.abs(sameDayBaselineFlowReport.points[1].cumulativePnl - 15) < 1e-10);
 
+// Official historical NAV + weekend pure PRICE_SNAPSHOT suppression + ESTIMATE preference
+const estimateAndWeekendEvents = [
+  {
+    type: "FULL_SNAPSHOT",
+    accountId,
+    date: "2026-12-17",
+    timestamp: "2026-12-17T00:00:00.000Z",
+    payload: { holdings: [holding], settings: {} },
+  },
+  {
+    type: "PRICE_SNAPSHOT",
+    accountId,
+    date: "2026-12-18", // Friday intraday ESTIMATE (price=1.08, nav=1.00)
+    timestamp: "2026-12-18T06:00:00.000Z",
+    payload: {
+      prices: {
+        "510310": { price: 1.08, nav: 1.0, navDate: "2026-12-17", source: "ESTIMATE", currency: "CNY" },
+      },
+      fx: { USD: 1, CNY: 7 },
+    },
+  },
+  {
+    type: "PRICE_SNAPSHOT",
+    accountId,
+    date: "2026-12-19", // Saturday refresh with Friday official NAV (1.05)
+    timestamp: "2026-12-19T06:00:00.000Z",
+    payload: {
+      prices: {
+        "510310": { price: 1.05, nav: 1.05, navDate: "2026-12-18", source: "NAV", currency: "CNY" },
+      },
+      fx: { USD: 1, CNY: 7 },
+    },
+  },
+];
+
+// With historicalNav cache: Friday uses official 1.05, Saturday pure weekend refresh is filtered out!
+const cleanReport = computePerformanceReport({
+  accountId,
+  events: estimateAndWeekendEvents,
+  historicalNav: [
+    { code: "510310", date: "2026-12-17", nav: 1.0, currency: "CNY" },
+    { code: "510310", date: "2026-12-18", nav: 1.05, currency: "CNY" },
+  ],
+  todayDate: "2026-12-21",
+  preferLiveToday: false,
+  rangeStart: "2026-12-17",
+  rangeEnd: "2026-12-19",
+  scope: { type: "portfolio" },
+  displayCurrencyCode: "CNY",
+});
+assert.equal(cleanReport.ok, true);
+assert.deepEqual(
+  cleanReport.points.map((p) => p.date),
+  ["2026-12-17", "2026-12-18"],
+  "Weekend pure PRICE_SNAPSHOT should be suppressed when historicalNav exists",
+);
+assert.ok(Math.abs(cleanReport.summary.totalPnl - 5) < 1e-10);
+assert.equal(cleanReport.summary.historicalNavPointCount, 2);
+
+// Historical ESTIMATE day (without historicalNav) prefers saved nav (1.0) over intraday estimate (1.08)
+const noEstimatePollution = computePerformanceReport({
+  accountId,
+  events: estimateAndWeekendEvents.slice(0, 2),
+  todayDate: "2026-12-21",
+  preferLiveToday: true,
+  rangeStart: "2026-12-17",
+  rangeEnd: "2026-12-18",
+  scope: { type: "portfolio" },
+  displayCurrencyCode: "CNY",
+});
+assert.equal(noEstimatePollution.ok, true);
+assert.equal(noEstimatePollution.points[0].marketValue, 100);
+
+// Live today with preferLiveToday=true DOES allow estimate price on todayDate
+const liveTodayEstimate = computePerformanceReport({
+  accountId,
+  events: estimateAndWeekendEvents.slice(0, 2),
+  todayDate: "2026-12-18",
+  preferLiveToday: true,
+  rangeStart: "2026-12-17",
+  rangeEnd: "2026-12-18",
+  scope: { type: "portfolio" },
+  displayCurrencyCode: "CNY",
+});
+assert.equal(liveTodayEstimate.ok, true);
+assert.equal(liveTodayEstimate.points[0].marketValue, 108);
+
 console.log("performance baseline regression: ok");

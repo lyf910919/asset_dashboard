@@ -30,13 +30,13 @@ async function requestJson(url, { token, method = "GET", body } = {}) {
 function buildFiles(vaultBundle, historyBundle) {
   const files = {
     "vault.json": {
-      content: JSON.stringify(vaultBundle, null, 2),
+      content: JSON.stringify(vaultBundle),
     },
   };
 
   if (historyBundle) {
     files["history.json"] = {
-      content: JSON.stringify(historyBundle, null, 2),
+      content: JSON.stringify(historyBundle),
     };
   }
 
@@ -94,6 +94,18 @@ export async function upsertBackupGist({ token, gistId, vaultBundle, historyBund
   };
 }
 
+async function readGistFileContent(fileEntry) {
+  if (!fileEntry || typeof fileEntry !== "object") return "";
+  if (fileEntry.truncated && fileEntry.raw_url) {
+    const response = await fetch(fileEntry.raw_url, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`读取 Gist 原始文件失败 (${response.status})`);
+    }
+    return response.text();
+  }
+  return String(fileEntry.content || "");
+}
+
 export async function readBackupGist({ token, gistId }) {
   if (!token) {
     throw new Error("请先填写 GitHub Token");
@@ -103,8 +115,10 @@ export async function readBackupGist({ token, gistId }) {
   }
 
   const payload = await requestJson(`${GIST_API}/${gistId}`, { token });
-  const vaultText = payload?.files?.["vault.json"]?.content || "";
-  const historyText = payload?.files?.["history.json"]?.content || "";
+  const [vaultText, historyText] = await Promise.all([
+    readGistFileContent(payload?.files?.["vault.json"]),
+    readGistFileContent(payload?.files?.["history.json"]),
+  ]);
 
   return {
     id: payload?.id || gistId,

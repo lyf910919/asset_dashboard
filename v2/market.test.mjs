@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import {
   chooseLatestNavSnapshot,
+  formatTimestampShanghaiYmd,
   getQuoteSourceOrder,
   isLikelyExchangeFundCode,
   isPlaceholderFundName,
+  normalizeFrankfurterHistoricalPayload,
   normalizeSinaEstimateResponse,
+  parsePingzhongHistoricalSeries,
 } from "./lib/market.js";
 
 assert.equal(isLikelyExchangeFundCode("510300"), true);
@@ -69,5 +72,37 @@ assert.equal(isPlaceholderFundName("", "005827"), true);
 assert.equal(isPlaceholderFundName("005827", "005827"), true);
 assert.equal(isPlaceholderFundName("110011", "005827"), true);
 assert.equal(isPlaceholderFundName("易方达蓝筹精选混合", "005827"), false);
+
+// Shanghai timezone conversion for Eastmoney pingzhongdata (2026-12-18 00:00:00 +08:00 === 2026-12-17T16:00:00.000Z)
+assert.equal(formatTimestampShanghaiYmd(1797523200000), "2026-12-18");
+const parsedSeries = parsePingzhongHistoricalSeries(
+  "510310",
+  [
+    { x: 1797436800000, y: 3.9537 },
+    { x: 1797523200000, y: 3.9546 },
+  ],
+  [[1797523200000, 4.12]],
+  "沪深300ETF易方达",
+);
+assert.deepEqual(parsedSeries, [
+  { code: "510310", date: "2026-12-17", nav: 3.9537, navAcc: null, currency: "CNY", source: "HISTORICAL_NAV" },
+  { code: "510310", date: "2026-12-18", nav: 3.9546, navAcc: 4.12, currency: "CNY", source: "HISTORICAL_NAV" },
+]);
+
+const parsedFx = normalizeFrankfurterHistoricalPayload({
+  amount: 1,
+  base: "USD",
+  start_date: "2026-12-17",
+  end_date: "2026-12-18",
+  rates: {
+    "2026-12-18": { CNY: 6.7038, HKD: 7.8352 },
+    "2026-12-17": { CNY: 6.7051, HKD: 7.8334 },
+  },
+});
+assert.equal(parsedFx.latestFxDate, "2026-12-18");
+assert.equal(parsedFx.rows.length, 2);
+assert.equal(parsedFx.rows[0].date, "2026-12-17");
+assert.equal(parsedFx.rows[0].rates.USD, 1);
+assert.equal(parsedFx.rows[0].rates.CNY, 6.7051);
 
 console.log("market source order regression: ok");
