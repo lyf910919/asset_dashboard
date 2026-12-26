@@ -947,6 +947,103 @@ function diffCalendarDays(startDate, endDate) {
   return Math.max(0, Math.round((e - s) / (24 * 60 * 60 * 1000)));
 }
 
+function buildYearlyDateChunks(startDate, endDate) {
+  const effectiveEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || "")) ? String(endDate) : formatDateYmd(new Date());
+  let effectiveStart = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || "")) ? String(startDate) : "";
+  if (!effectiveStart) {
+    const fallback = new Date(`${effectiveEnd}T00:00:00`);
+    fallback.setFullYear(fallback.getFullYear() - 5);
+    effectiveStart = formatDateYmd(fallback);
+  }
+  if (effectiveStart > effectiveEnd) return [];
+
+  const chunks = [];
+  let cursor = new Date(`${effectiveStart}T00:00:00Z`);
+  const endObj = new Date(`${effectiveEnd}T00:00:00Z`);
+  while (cursor <= endObj) {
+    const chunkStart = cursor.toISOString().slice(0, 10);
+    const next = new Date(cursor.getTime());
+    next.setUTCDate(next.getUTCDate() + 360);
+    const chunkEnd = next < endObj ? next.toISOString().slice(0, 10) : effectiveEnd;
+    chunks.push({ startDate: chunkStart, endDate: chunkEnd });
+    cursor = new Date(next.getTime());
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return chunks;
+}
+
+export function parseTencentHistoricalKlinePayload(
+  code,
+  marketKey,
+  payload,
+  { startDate = null, endDate = null, currency = "CNY" } = {},
+) {
+  const normalizedCode = String(code || "").trim();
+  const bars = payload?.data?.[marketKey]?.day;
+  if (!Array.isArray(bars) || bars.length === 0) return [];
+
+  const byDate = new Map();
+  bars.forEach((bar) => {
+    if (!Array.isArray(bar) || bar.length < 3) return;
+    const date = String(bar[0] || "").trim();
+    const close = parseFloatSafe(bar[2]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(close) || close <= 0) return;
+    if (startDate && date < startDate) return;
+    if (endDate && date > endDate) return;
+    byDate.set(date, {
+      code: normalizedCode,
+      date,
+      nav: close,
+      navAcc: null,
+      currency: normalizeCurrencyCode(currency) || "CNY",
+      source: "HISTORICAL_EXCHANGE_CLOSE",
+    });
+  });
+
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+async function fetchTencentExchangeCloseHistory(code, { startDate = null, endDate = null, currency = "CNY", signal = null } = {}) {
+  const normalizedCode = String(code || "").trim();
+  const markets = normalizedCode.startsWith("5") ? ["sh", "sz"] : ["sz", "sh"];
+  const chunks = buildYearlyDateChunks(startDate, endDate);
+  if (chunks.length === 0) return [];
+
+  for (const market of markets) {
+    const marketKey = `${market}${normalizedCode}`;
+    const byDate = new Map();
+    let marketMatched = false;
+
+    for (const chunk of chunks) {
+      throwIfAborted(signal);
+      const param = `${marketKey},day,${chunk.startDate},${chunk.endDate},400,`;
+      const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${encodeURIComponent(param)}`;
+      try {
+        const response = await fetchWithTimeout(url, signal ? { signal } : {}, 8000);
+        if (!response.ok) continue;
+        const payload = await response.json();
+        const rows = parseTencentHistoricalKlinePayload(normalizedCode, marketKey, payload, {
+          startDate,
+          endDate,
+          currency,
+        });
+        if (rows.length > 0) {
+          marketMatched = true;
+          rows.forEach((row) => byDate.set(row.date, row));
+        }
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+      }
+    }
+
+    if (marketMatched && byDate.size > 0) {
+      return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+    }
+  }
+
+  return [];
+}
+
 export async function fetchHistoricalNavSeries(code, { startDate = null, endDate = null, knownName = "", signal = null } = {}) {
   const normalizedCode = String(code || "").trim();
   if (!isFundCode(normalizedCode)) {
@@ -957,6 +1054,32 @@ export async function fetchHistoricalNavSeries(code, { startDate = null, endDate
   const byDate = new Map();
   let resolvedName = String(knownName || "").trim() || null;
   let resolvedCurrency = inferCurrencyCodeFromText(resolvedName || "") || "CNY";
+
+  // For exchange-traded ETFs/LOFs, prefer unadjusted exchange closing prices to match live exchange valuation & actual trades.
+  // OTC funds starting with 5 (e.g. 519xxx) return empty bars from Tencent K-line and cleanly fall back to Eastmoney NAV.
+  if (isLikelyExchangeFundCode(normalizedCode)) {
+    try {
+      const exchangeRows = await fetchTencentExchangeCloseHistory(normalizedCode, {
+        startDate,
+        endDate,
+        currency: resolvedCurrency,
+        signal,
+      });
+      if (exchangeRows.length > 0) {
+        return {
+          code: normalizedCode,
+          name: resolvedName,
+          currency: resolvedCurrency,
+          rows: exchangeRows,
+          latestNavDate: exchangeRows[exchangeRows.length - 1]?.date || null,
+          priceSource: "HISTORICAL_EXCHANGE_CLOSE",
+        };
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+    }
+  }
+
   const spanDays = startDate && endDate ? diffCalendarDays(startDate, endDate) : 999;
 
   // For short incremental spans (<= 14 calendar days), try fast mobile history API first

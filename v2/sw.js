@@ -1,17 +1,17 @@
-const ASSET_VERSION = "20261221-backfill-history";
+const ASSET_VERSION = "20261226-etf-close";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",
   "./index.html",
-  `./styles.css?v=${ASSET_VERSION}`,
+  "./styles.css?v=20261221-backfill-history",
   "./workspace.css?v=20261203-basis",
   `./app.js?v=${ASSET_VERSION}`,
-  `./lib/storage.js?v=${ASSET_VERSION}`,
+  "./lib/storage.js?v=20261221-backfill-history",
   `./lib/market.js?v=${ASSET_VERSION}`,
   `./lib/batch-import.js?v=20261208-batch-import`,
-  `./lib/history-log.js?v=${ASSET_VERSION}`,
-  `./lib/history-edit.js?v=${ASSET_VERSION}`,
-  `./lib/gist.js?v=${ASSET_VERSION}`,
+  "./lib/history-log.js?v=20261221-backfill-history",
+  "./lib/history-edit.js?v=20261221-backfill-history",
+  "./lib/gist.js?v=20261221-backfill-history",
   `./lib/performance.js?v=${ASSET_VERSION}`,
   "./icon.svg",
   "./navigation.svg",

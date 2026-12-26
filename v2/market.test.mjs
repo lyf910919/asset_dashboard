@@ -8,6 +8,7 @@ import {
   normalizeFrankfurterHistoricalPayload,
   normalizeSinaEstimateResponse,
   parsePingzhongHistoricalSeries,
+  parseTencentHistoricalKlinePayload,
 } from "./lib/market.js";
 
 assert.equal(isLikelyExchangeFundCode("510300"), true);
@@ -104,5 +105,33 @@ assert.equal(parsedFx.rows.length, 2);
 assert.equal(parsedFx.rows[0].date, "2026-12-17");
 assert.equal(parsedFx.rows[0].rates.USD, 1);
 assert.equal(parsedFx.rows[0].rates.CNY, 6.7051);
+
+const parsedEtfClose = parseTencentHistoricalKlinePayload(
+  "510310",
+  "sh510310",
+  {
+    code: 0,
+    data: {
+      sh510310: {
+        day: [
+          ["2026-12-10", "3.957", "3.979", "4.020", "3.955", "2043443.000"],
+          ["2026-12-11", "3.951", "3.951", "3.962", "3.913", "2311127.000"],
+          ["2026-12-18", "3.968", "3.956", "3.981", "3.937", "2784779.000"],
+        ],
+      },
+    },
+  },
+  { startDate: "2026-12-11", endDate: "2026-12-18", currency: "CNY" },
+);
+assert.deepEqual(parsedEtfClose, [
+  { code: "510310", date: "2026-12-11", nav: 3.951, navAcc: null, currency: "CNY", source: "HISTORICAL_EXCHANGE_CLOSE" },
+  { code: "510310", date: "2026-12-18", nav: 3.956, navAcc: null, currency: "CNY", source: "HISTORICAL_EXCHANGE_CLOSE" },
+]);
+
+// OTC 519xxx fund returns empty bars -> empty result so caller falls back to Eastmoney NAV
+assert.deepEqual(
+  parseTencentHistoricalKlinePayload("519674", "sh519674", { code: 0, data: { sh519674: { day: [] } } }),
+  [],
+);
 
 console.log("market source order regression: ok");

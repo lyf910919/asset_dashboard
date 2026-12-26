@@ -114,6 +114,10 @@ function isWeekendDateKey(dateKey) {
   return day === 0 || day === 6;
 }
 
+function isHistoricalOfficialSource(source) {
+  return source === "HISTORICAL_NAV" || source === "HISTORICAL_EXCHANGE_CLOSE";
+}
+
 function updateLatestPriceBook(priceBook, payload, { preserveNewerOfficialNav = true } = {}) {
   const prices = payload?.prices && typeof payload.prices === "object" ? payload.prices : {};
   Object.entries(prices).forEach(([code, value]) => {
@@ -124,8 +128,8 @@ function updateLatestPriceBook(priceBook, payload, { preserveNewerOfficialNav = 
 
     if (
       preserveNewerOfficialNav &&
-      prev?.source === "HISTORICAL_NAV" &&
-      incomingSource !== "HISTORICAL_NAV" &&
+      isHistoricalOfficialSource(prev?.source) &&
+      !isHistoricalOfficialSource(incomingSource) &&
       isValidDateKey(prev?.navDate) &&
       isValidDateKey(incomingNavDate) &&
       incomingNavDate < prev.navDate
@@ -222,7 +226,7 @@ function valueHolding(holding, priceBook, fxRates, displayCurrencyCode, { allowE
   const code = String(holding?.code || "").trim();
   const priceEntry = code ? priceBook?.[code] || null : null;
   let marketPrice = null;
-  if (priceEntry?.source === "HISTORICAL_NAV") {
+  if (isHistoricalOfficialSource(priceEntry?.source)) {
     marketPrice = parseFloatSafe(priceEntry?.nav) ?? parseFloatSafe(priceEntry?.price);
   } else if (priceEntry?.source === "ESTIMATE" && !allowEstimatePrice) {
     marketPrice = parseFloatSafe(priceEntry?.nav) ?? parseFloatSafe(priceEntry?.price);
@@ -570,7 +574,7 @@ export function computePerformanceReport({
       price: nav,
       nav,
       navDate: date,
-      source: "HISTORICAL_NAV",
+      source: row?.source === "HISTORICAL_EXCHANGE_CLOSE" ? "HISTORICAL_EXCHANGE_CLOSE" : "HISTORICAL_NAV",
       currency: normalizeCurrencyCode(row?.currency) || null,
     };
   });

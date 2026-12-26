@@ -322,8 +322,8 @@ const cleanReport = computePerformanceReport({
   accountId,
   events: estimateAndWeekendEvents,
   historicalNav: [
-    { code: "510310", date: "2026-12-17", nav: 1.0, currency: "CNY" },
-    { code: "510310", date: "2026-12-18", nav: 1.05, currency: "CNY" },
+    { code: "510310", date: "2026-12-17", nav: 1.0, currency: "CNY", source: "HISTORICAL_EXCHANGE_CLOSE" },
+    { code: "510310", date: "2026-12-18", nav: 1.05, currency: "CNY", source: "HISTORICAL_EXCHANGE_CLOSE" },
   ],
   todayDate: "2026-12-21",
   preferLiveToday: false,

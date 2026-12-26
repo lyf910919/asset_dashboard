@@ -25,9 +25,9 @@ import {
   fetchFundSnapshots,
   fetchHistoricalFxSeries,
   fetchHistoricalNavSeries,
-} from "./lib/market.js?v=20261221-backfill-history";
+} from "./lib/market.js?v=20261226-etf-close";
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20261221-backfill-history";
-import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261221-backfill-history";
+import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261226-etf-close";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
 import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261221-backfill-history";
 import {
