@@ -621,3 +621,123 @@ export function planInsertHoldingChangeEvent(
     patchedSnapshotCount,
   };
 }
+
+export function planUpsertCashDividendEvent(
+  events = [],
+  account = null,
+  { eventId = null, date, holdingId, amount, currency = "CNY", note = "", todayDate = null } = {},
+) {
+  const accountId = account?.id || "";
+  const id = String(holdingId || "").trim();
+  const normalizedDate = String(date || "").trim();
+  const parsedAmount = parseNumberSafe(amount);
+  const normalizedCurrency = String(currency || "CNY").trim().toUpperCase() || "CNY";
+  const trimmedNote = String(note || "").trim();
+
+  if (!accountId || !id) {
+    return { ok: false, reason: "请选择分红对应的持仓基金" };
+  }
+  if (!isValidDateKey(normalizedDate)) {
+    return { ok: false, reason: "请选择有效的除息日（YYYY-MM-DD）" };
+  }
+  if (isValidDateKey(todayDate) && normalizedDate > todayDate) {
+    return { ok: false, reason: `除息日不能晚于今天（${todayDate}）` };
+  }
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    return { ok: false, reason: "请输入大于 0 的现金分红金额" };
+  }
+
+  const liveHolding = (Array.isArray(account?.holdings) ? account.holdings : []).find((h) => h?.id === id) || null;
+  const timestamp = buildTimestampForDate(normalizedDate, null, 15, 0);
+
+  if (eventId !== null && eventId !== undefined) {
+    let found = false;
+    const nextEvents = (Array.isArray(events) ? events : []).map((rawItem) => {
+      const item = cloneValue(rawItem);
+      if (item?.accountId !== accountId || item?.id !== eventId || item?.type !== "CASH_DIVIDEND") {
+        return item;
+      }
+      found = true;
+      item.date = normalizedDate;
+      item.timestamp = timestamp;
+      item.payload = {
+        ...(item.payload || {}),
+        holdingId: id,
+        code: String(liveHolding?.code || item?.payload?.code || "").trim(),
+        name: String(liveHolding?.name || item?.payload?.name || "").trim(),
+        assetClass: String(liveHolding?.assetClass || item?.payload?.assetClass || "stock").trim(),
+        groupName: String(liveHolding?.groupName || item?.payload?.groupName || "未分组").trim(),
+        amount: parsedAmount,
+        currency: normalizedCurrency,
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      };
+      if (!trimmedNote && "note" in item.payload) {
+        delete item.payload.note;
+      }
+      return item;
+    });
+    if (!found) {
+      return { ok: false, reason: "找不到要编辑的现金分红记录" };
+    }
+    return {
+      ok: true,
+      mode: "edit",
+      nextEvents,
+      date: normalizedDate,
+      amount: parsedAmount,
+      currency: normalizedCurrency,
+    };
+  }
+
+  const createdEvent = {
+    type: "CASH_DIVIDEND",
+    accountId,
+    date: normalizedDate,
+    timestamp,
+    payload: {
+      holdingId: id,
+      code: String(liveHolding?.code || "").trim(),
+      name: String(liveHolding?.name || "").trim(),
+      assetClass: String(liveHolding?.assetClass || "stock").trim(),
+      groupName: String(liveHolding?.groupName || "未分组").trim(),
+      amount: parsedAmount,
+      currency: normalizedCurrency,
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    },
+  };
+
+  const nextEvents = (Array.isArray(events) ? events : []).map((item) => cloneValue(item));
+  nextEvents.push(createdEvent);
+
+  return {
+    ok: true,
+    mode: "add",
+    nextEvents,
+    createdEvent,
+    date: normalizedDate,
+    amount: parsedAmount,
+    currency: normalizedCurrency,
+  };
+}
+
+export function planDeleteCashDividendEvent(events = [], accountId = "", eventId = null) {
+  const normalizedAccountId = String(accountId || "").trim();
+  if (!normalizedAccountId || eventId === null || eventId === undefined) {
+    return { ok: false, reason: "找不到要删除的现金分红记录" };
+  }
+  const list = Array.isArray(events) ? events : [];
+  const target = list.find(
+    (item) => item?.accountId === normalizedAccountId && item?.id === eventId && item?.type === "CASH_DIVIDEND",
+  );
+  if (!target) {
+    return { ok: false, reason: "找不到要删除的现金分红记录" };
+  }
+  const nextEvents = list
+    .filter((item) => !(item?.accountId === normalizedAccountId && item?.id === eventId && item?.type === "CASH_DIVIDEND"))
+    .map((item) => cloneValue(item));
+  return {
+    ok: true,
+    nextEvents,
+    deletedEvent: cloneValue(target),
+  };
+}

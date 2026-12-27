@@ -27,18 +27,20 @@ import {
   fetchHistoricalNavSeries,
 } from "./lib/market.js?v=20261226-etf-close";
 import { readBackupGist, upsertBackupGist, verifyGistToken } from "./lib/gist.js?v=20261221-backfill-history";
-import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261226-etf-close";
+import { buildPerformanceScopeCatalog, computePerformanceReport } from "./lib/performance.js?v=20261227-cash-dividend";
 import { buildBatchImportPlan, formatAccountAsBatchText, parseBatchImportText } from "./lib/batch-import.js?v=20261208-batch-import";
-import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261221-backfill-history";
+import { buildHistoryTimelineRows, extractHoldingChangesByDate, summarizeChangeRecords } from "./lib/history-log.js?v=20261227-cash-dividend";
 import {
   collectAccountFundCodes,
   computeEditHoldingChangeBounds,
   mergeBackfillCoverageMeta,
+  planDeleteCashDividendEvent,
   planEditHoldingChangeEvent,
   planHistoricalBackfill,
   planInsertHoldingChangeEvent,
+  planUpsertCashDividendEvent,
   reconstructHoldingUnitsAtDate,
-} from "./lib/history-edit.js?v=20261221-backfill-history";
+} from "./lib/history-edit.js?v=20261227-cash-dividend";
 const STORAGE_KEY = "qdii-vault-encrypted-v1";
 const LEGACY_STORAGE_KEY = "qdii-dashboard-config-v1";
 const REMEMBER_PASS_KEY = "qdii-remember-passphrase-v1";
@@ -311,6 +313,7 @@ const el = {
   historyRecordsSummary: document.querySelector("#history-records-summary"),
   historyRecordsList: document.querySelector("#history-records-list"),
   historyAddChangeBtn: document.querySelector("#history-add-change-btn"),
+  historyAddDividendBtn: document.querySelector("#history-add-dividend-btn"),
   historyFilterButtons: [...document.querySelectorAll("[data-history-filter]")],
   performancePresetButtons: [...document.querySelectorAll("[data-performance-preset]")],
   performanceStartDateInput: document.querySelector("#performance-start-date-input"),
@@ -321,6 +324,7 @@ const el = {
   performanceBackfillBtn: document.querySelector("#performance-backfill-btn"),
   performanceForceBackfillBtn: document.querySelector("#performance-force-backfill-btn"),
   performanceAddChangeBtn: document.querySelector("#performance-add-change-btn"),
+  performanceAddDividendBtn: document.querySelector("#performance-add-dividend-btn"),
   performanceBackfillMeta: document.querySelector("#performance-backfill-meta"),
   performanceChart: document.querySelector("#performance-chart"),
   performanceChartLegend: document.querySelector("#performance-chart-legend"),
@@ -350,6 +354,17 @@ const el = {
   historyChangeError: document.querySelector("#history-change-error"),
   historyChangeSaveBtn: document.querySelector("#history-change-save-btn"),
   historyChangeCancelBtn: document.querySelector("#history-change-cancel-btn"),
+  cashDividendModal: document.querySelector("#cash-dividend-modal"),
+  cashDividendModalTitle: document.querySelector("#cash-dividend-modal-title"),
+  cashDividendHoldingSelect: document.querySelector("#cash-dividend-holding-select"),
+  cashDividendDateInput: document.querySelector("#cash-dividend-date-input"),
+  cashDividendAmountInput: document.querySelector("#cash-dividend-amount-input"),
+  cashDividendCurrencySelect: document.querySelector("#cash-dividend-currency-select"),
+  cashDividendNoteInput: document.querySelector("#cash-dividend-note-input"),
+  cashDividendError: document.querySelector("#cash-dividend-error"),
+  cashDividendSaveBtn: document.querySelector("#cash-dividend-save-btn"),
+  cashDividendDeleteBtn: document.querySelector("#cash-dividend-delete-btn"),
+  cashDividendCancelBtn: document.querySelector("#cash-dividend-cancel-btn"),
   backfillProgressModal: document.querySelector("#backfill-progress-modal"),
   backfillProgressTitle: document.querySelector("#backfill-progress-title"),
   backfillProgressDesc: document.querySelector("#backfill-progress-desc"),
@@ -386,6 +401,7 @@ const state = {
   historyChangeModalMode: "edit",
   editingHistoryEventId: null,
   historyChangeEventsSnapshot: [],
+  editingDividendEventId: null,
   autoTimer: null,
   persistTimer: null,
   syncTimer: null,
@@ -2177,7 +2193,7 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
   const wrap = document.createElement("div");
   wrap.className = "change-detail-table-wrap";
 
-  const showActionCol = Boolean(editable && records.some((item) => item?.isEditableChange));
+  const showActionCol = Boolean(editable && records.some((item) => item?.isEditableChange || item?.isEditableDividend));
   const table = document.createElement("table");
   table.className = "change-detail-table";
 
@@ -2211,6 +2227,11 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
       badge.className = "change-reinvest-badge";
       badge.textContent = "红利再投";
       tdName.appendChild(badge);
+    } else if (change.action === "CASH_DIVIDEND") {
+      const badge = document.createElement("span");
+      badge.className = "change-dividend-badge";
+      badge.textContent = "现金分红";
+      tdName.appendChild(badge);
     }
     if (change.note) {
       const noteEl = document.createElement("span");
@@ -2239,15 +2260,21 @@ function createChangeDetailTable(records, displayCurrency = getDisplayCurrencyCo
 
     if (showActionCol) {
       const tdAction = document.createElement("td");
-      if (change.isEditableChange) {
+      if (change.isEditableChange || change.isEditableDividend) {
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.className = "change-edit-btn";
         editBtn.textContent = "编辑";
         editBtn.addEventListener("click", () => {
-          openEditHistoryChangeModal(change.eventId).catch((error) =>
-            setVaultStatus(`打开编辑窗口失败：${formatError(error)}`, "bad"),
-          );
+          if (change.isEditableDividend) {
+            openEditCashDividendModal(change.eventId).catch((error) =>
+              setVaultStatus(`打开分红编辑窗口失败：${formatError(error)}`, "bad"),
+            );
+          } else {
+            openEditHistoryChangeModal(change.eventId).catch((error) =>
+              setVaultStatus(`打开编辑窗口失败：${formatError(error)}`, "bad"),
+            );
+          }
         });
         tdAction.appendChild(editBtn);
       } else {
@@ -3434,6 +3461,7 @@ function updateModalOpenState() {
     !el.archiveModal.hidden ||
     !el.deleteConfirmModal.hidden ||
     Boolean(el.historyChangeModal && !el.historyChangeModal.hidden) ||
+    Boolean(el.cashDividendModal && !el.cashDividendModal.hidden) ||
     Boolean(el.backfillProgressModal && !el.backfillProgressModal.hidden);
   document.body.classList.toggle("modal-open", hasOpenModal);
   updateModalViewport();
@@ -3717,6 +3745,157 @@ async function submitHistoryChangeModal() {
   void renderPerformanceOnly();
 }
 
+function setCashDividendError(message = "") {
+  if (!el.cashDividendError) return;
+  const text = String(message || "").trim();
+  el.cashDividendError.textContent = text;
+  el.cashDividendError.hidden = !text;
+}
+
+function closeCashDividendModal() {
+  if (!el.cashDividendModal) return;
+  el.cashDividendModal.hidden = true;
+  state.editingDividendEventId = null;
+  setCashDividendError("");
+  updateModalOpenState();
+}
+
+function populateCashDividendHoldingOptions(account, selectedHoldingId = "") {
+  if (!el.cashDividendHoldingSelect || !account) return;
+  const fundNames = collectResolvedFundNameMap();
+  const holdings = Array.isArray(account.holdings) ? account.holdings : [];
+  el.cashDividendHoldingSelect.innerHTML = "";
+  holdings.forEach((h) => {
+    const opt = document.createElement("option");
+    opt.value = h.id;
+    const label = fundNames[h.code] || h.name || h.code || "未命名持仓";
+    const archivedTag = h.deleted ? "（已归档）" : "";
+    opt.textContent = h.code ? `${label} (${h.code})${archivedTag}` : `${label}${archivedTag}`;
+    el.cashDividendHoldingSelect.appendChild(opt);
+  });
+  if (selectedHoldingId && [...el.cashDividendHoldingSelect.options].some((o) => o.value === selectedHoldingId)) {
+    el.cashDividendHoldingSelect.value = selectedHoldingId;
+  }
+}
+
+async function openAddCashDividendModal(defaultDate = null) {
+  if (!state.unlocked || !state.vault) {
+    setVaultStatus("请先解锁后再记录现金分红", "bad");
+    openUnlockModal();
+    return;
+  }
+  const account = getActiveAccount();
+  if (!account || !el.cashDividendModal) return;
+  if (!Array.isArray(account.holdings) || account.holdings.length === 0) {
+    setVaultStatus("当前账户暂无持仓可记录现金分红", "bad");
+    return;
+  }
+
+  state.editingDividendEventId = null;
+  if (el.cashDividendModalTitle) el.cashDividendModalTitle.textContent = "记录现金分红";
+  populateCashDividendHoldingOptions(account);
+  const today = getLocalDateKey();
+  const chosenDate = defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(defaultDate) && defaultDate <= today ? defaultDate : today;
+  if (el.cashDividendDateInput) {
+    el.cashDividendDateInput.value = chosenDate;
+    el.cashDividendDateInput.max = today;
+  }
+  if (el.cashDividendAmountInput) el.cashDividendAmountInput.value = "";
+  if (el.cashDividendCurrencySelect) el.cashDividendCurrencySelect.value = getDisplayCurrencyCode() || "CNY";
+  if (el.cashDividendNoteInput) el.cashDividendNoteInput.value = "";
+  if (el.cashDividendDeleteBtn) el.cashDividendDeleteBtn.hidden = true;
+  setCashDividendError("");
+  el.cashDividendModal.hidden = false;
+  updateModalOpenState();
+}
+
+async function openEditCashDividendModal(eventId) {
+  if (!state.unlocked || !state.vault) {
+    setVaultStatus("请先解锁后再编辑现金分红", "bad");
+    openUnlockModal();
+    return;
+  }
+  const account = getActiveAccount();
+  if (!account || !el.cashDividendModal) return;
+
+  const events = await getAllEvents(account.id);
+  const target = events.find((item) => item?.id === eventId && item?.type === "CASH_DIVIDEND");
+  if (!target) {
+    setVaultStatus("找不到该条现金分红记录", "bad");
+    return;
+  }
+
+  state.editingDividendEventId = eventId;
+  if (el.cashDividendModalTitle) el.cashDividendModalTitle.textContent = "编辑现金分红";
+  populateCashDividendHoldingOptions(account, String(target?.payload?.holdingId || ""));
+  const today = getLocalDateKey();
+  if (el.cashDividendDateInput) {
+    el.cashDividendDateInput.value = target.date || today;
+    el.cashDividendDateInput.max = today;
+  }
+  if (el.cashDividendAmountInput) {
+    el.cashDividendAmountInput.value = Number.isFinite(Number(target?.payload?.amount)) ? String(target.payload.amount) : "";
+  }
+  if (el.cashDividendCurrencySelect) {
+    el.cashDividendCurrencySelect.value = String(target?.payload?.currency || "CNY").toUpperCase();
+  }
+  if (el.cashDividendNoteInput) {
+    el.cashDividendNoteInput.value = String(target?.payload?.note || "");
+  }
+  if (el.cashDividendDeleteBtn) el.cashDividendDeleteBtn.hidden = false;
+  setCashDividendError("");
+  el.cashDividendModal.hidden = false;
+  updateModalOpenState();
+}
+
+async function submitCashDividendModal() {
+  const account = getActiveAccount();
+  if (!account) return;
+  const events = await getAllEvents(account.id);
+  const plan = planUpsertCashDividendEvent(events, account, {
+    eventId: state.editingDividendEventId,
+    date: String(el.cashDividendDateInput?.value || "").trim(),
+    holdingId: String(el.cashDividendHoldingSelect?.value || "").trim(),
+    amount: Number(el.cashDividendAmountInput?.value),
+    currency: String(el.cashDividendCurrencySelect?.value || "CNY").trim(),
+    note: String(el.cashDividendNoteInput?.value || "").trim(),
+    todayDate: getLocalDateKey(),
+  });
+  if (!plan.ok) {
+    setCashDividendError(plan.reason || "保存失败");
+    return;
+  }
+
+  await replaceAccountEvents(account.id, plan.nextEvents);
+  scheduleSync();
+  closeCashDividendModal();
+  const msg = `${plan.mode === "edit" ? "已更新" : "已记录"} ${plan.date} 现金分红 ${formatMoney(plan.amount, plan.currency)}`;
+  setVaultStatus(msg, "good");
+  setPerformanceStatus(msg, "good");
+  void renderHistoryRecordsList();
+  void renderPerformanceOnly();
+}
+
+async function deleteCashDividendFromModal() {
+  const account = getActiveAccount();
+  if (!account || state.editingDividendEventId === null) return;
+  const events = await getAllEvents(account.id);
+  const plan = planDeleteCashDividendEvent(events, account.id, state.editingDividendEventId);
+  if (!plan.ok) {
+    setCashDividendError(plan.reason || "删除失败");
+    return;
+  }
+
+  await replaceAccountEvents(account.id, plan.nextEvents);
+  scheduleSync();
+  closeCashDividendModal();
+  const msg = `已删除 ${plan.deletedEvent?.date || ""} 现金分红记录`;
+  setVaultStatus(msg, "good");
+  setPerformanceStatus(msg, "good");
+  void renderHistoryRecordsList();
+  void renderPerformanceOnly();
+}
+
 function readBackfillCoverageMeta() {
   const raw = getConfigValue(HISTORICAL_BACKFILL_META_KEY, null);
   return raw && typeof raw === "object" ? raw : { funds: {}, fx: null };
@@ -3727,7 +3906,9 @@ function updatePerformanceBackfillMetaText(codes = []) {
   if (el.performanceBackfillBtn) el.performanceBackfillBtn.disabled = locked || state.backfillInFlight;
   if (el.performanceForceBackfillBtn) el.performanceForceBackfillBtn.disabled = locked || state.backfillInFlight;
   if (el.performanceAddChangeBtn) el.performanceAddChangeBtn.disabled = locked || state.backfillInFlight;
+  if (el.performanceAddDividendBtn) el.performanceAddDividendBtn.disabled = locked || state.backfillInFlight;
   if (el.historyAddChangeBtn) el.historyAddChangeBtn.disabled = locked;
+  if (el.historyAddDividendBtn) el.historyAddDividendBtn.disabled = locked;
   if (!el.performanceBackfillMeta) return;
   if (locked) {
     el.performanceBackfillMeta.textContent = "解锁后可回补本地官方历史净值";
@@ -8832,6 +9013,10 @@ function bindEvents() {
     openAddHistoryChangeModal().catch((error) => setVaultStatus(`打开补录窗口失败：${formatError(error)}`, "bad"));
   });
 
+  el.historyAddDividendBtn?.addEventListener("click", () => {
+    openAddCashDividendModal().catch((error) => setVaultStatus(`打开现金分红窗口失败：${formatError(error)}`, "bad"));
+  });
+
   el.performanceBackfillBtn?.addEventListener("click", () => {
     runHistoricalNavBackfill({ force: false }).catch((error) =>
       setPerformanceStatus(`回补历史净值失败：${formatError(error)}`, "bad"),
@@ -8848,6 +9033,25 @@ function bindEvents() {
     openAddHistoryChangeModal(state.performanceSelectedPointDate || null).catch((error) =>
       setPerformanceStatus(`打开补录窗口失败：${formatError(error)}`, "bad"),
     );
+  });
+
+  el.performanceAddDividendBtn?.addEventListener("click", () => {
+    openAddCashDividendModal(state.performanceSelectedPointDate || null).catch((error) =>
+      setPerformanceStatus(`打开现金分红窗口失败：${formatError(error)}`, "bad"),
+    );
+  });
+
+  el.cashDividendCancelBtn?.addEventListener("click", () => closeCashDividendModal());
+  el.cashDividendSaveBtn?.addEventListener("click", () => {
+    submitCashDividendModal().catch((error) => setCashDividendError(formatError(error)));
+  });
+  el.cashDividendDeleteBtn?.addEventListener("click", () => {
+    deleteCashDividendFromModal().catch((error) => setCashDividendError(formatError(error)));
+  });
+  el.cashDividendModal?.addEventListener("click", (event) => {
+    if (event.target === el.cashDividendModal) {
+      closeCashDividendModal();
+    }
   });
 
   el.backfillCancelBtn?.addEventListener("click", () => {
@@ -9034,6 +9238,10 @@ function bindEvents() {
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (el.backfillProgressModal && !el.backfillProgressModal.hidden) {
+      return;
+    }
+    if (el.cashDividendModal && !el.cashDividendModal.hidden) {
+      closeCashDividendModal();
       return;
     }
     if (el.historyChangeModal && !el.historyChangeModal.hidden) {

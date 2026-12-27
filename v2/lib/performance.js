@@ -631,6 +631,7 @@ export function computePerformanceReport({
   let lastKnownValue = null;
   let accountValueSnapshotCount = Number.isFinite(baselineAccountValue) ? 1 : 0;
   let accountCashFlowCount = 0;
+  let cashDividendCount = 0;
   let historicalNavPointCount = 0;
   let carriedInflow = 0;
   let carriedOutflow = 0;
@@ -638,12 +639,36 @@ export function computePerformanceReport({
   timelineDates.forEach((date) => {
     const dayRecords = (byDate.get(date) || []).sort(compareByTimeline);
     const pendingTransitions = [];
+    const pendingCashDividends = [];
     let forcedMarketValue = date === baseline.date && Number.isFinite(baselineAccountValue) ? baselineAccountValue : null;
     let directInflow = 0;
     let directOutflow = 0;
     let hasFullSnapshotOnDate = date === baseline.date;
 
     dayRecords.forEach((event) => {
+      if (event?.type === "CASH_DIVIDEND") {
+        const rawAmount = parseFloatSafe(event?.payload?.amount);
+        if (Number.isFinite(rawAmount) && rawAmount > 1e-8) {
+          const holdingId = String(event?.payload?.holdingId || "").trim();
+          const targetHolding =
+            (holdingId && holdings.get(holdingId)) ||
+            makeHoldingSnapshot({
+              id: holdingId,
+              code: event?.payload?.code || "",
+              name: event?.payload?.name || "",
+              assetClass: event?.payload?.assetClass || "stock",
+              groupName: event?.payload?.groupName || "未分组",
+            });
+          if (holdingMatchesScope(targetHolding, scope)) {
+            pendingCashDividends.push({
+              amount: rawAmount,
+              currency: normalizeCurrencyCode(event?.payload?.currency) || "CNY",
+            });
+          }
+        }
+        return;
+      }
+
       if (useAccountLevelEvents && event?.type === ACCOUNT_VALUE_SNAPSHOT) {
         const value = readAccountValueSnapshot(event, latestFx, displayCurrencyCode);
         if (Number.isFinite(value)) {
@@ -741,6 +766,15 @@ export function computePerformanceReport({
     let outflow = directOutflow;
     let estimatedFlowCount = 0;
     let unresolvedFlowCount = 0;
+    pendingCashDividends.forEach((div) => {
+      const converted = convertAmount(div.amount, div.currency, displayCurrencyCode, latestFx);
+      if (Number.isFinite(converted) && converted > 0) {
+        outflow += converted;
+        cashDividendCount += 1;
+      } else {
+        unresolvedFlowCount += 1;
+      }
+    });
     pendingTransitions.forEach((transition) => {
       if (transition.cashFlowType === "dividend_reinvest") {
         return;
@@ -968,6 +1002,7 @@ export function computePerformanceReport({
       missingValueCount,
       accountValueSnapshotCount,
       accountCashFlowCount,
+      cashDividendCount,
       historicalNavPointCount,
     },
     notes,

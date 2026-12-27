@@ -313,6 +313,44 @@ export function extractHoldingChangesByDate(account = null, events = [], options
     const effectiveFx = runningFx || liveFx || {};
 
     dayEvents.forEach((event) => {
+      if (event.type === "CASH_DIVIDEND") {
+        const rawAmount = parseNumberSafe(event?.payload?.amount);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 1e-8) return;
+        const holdingId = String(event?.payload?.holdingId || "").trim();
+        const title = formatHoldingTitle(holdingId, event?.payload || {}, nameIndex, fundNames);
+        const fromCur = normalizeCurrency(event?.payload?.currency) || "CNY";
+        const converted = convertCurrencyAmount(rawAmount, fromCur, displayCurrency, effectiveFx);
+        const signedOutflow = Number.isFinite(converted) ? -converted : null;
+        const note = String(event?.payload?.note || "").trim();
+        const eventId = event?.id ?? null;
+        pushRecord(date, {
+          eventId,
+          eventType: "CASH_DIVIDEND",
+          holdingId,
+          date,
+          timestamp: event.timestamp || "",
+          timeText: formatTimeHm(event.timestamp),
+          action: "CASH_DIVIDEND",
+          cashFlowType: "cash_dividend",
+          note,
+          dividendAmount: rawAmount,
+          dividendCurrency: fromCur,
+          isEditableChange: false,
+          isEditableDividend: eventId !== null,
+          label: title,
+          beforeUnits: null,
+          afterUnits: null,
+          beforeUnitsText: "--",
+          afterUnitsText: "--",
+          changeAmount: signedOutflow,
+          changeAmountText: formatSignedMoneySimple(signedOutflow, displayCurrency),
+          displayCurrency,
+          summary: `现金分红 ${formatMoneySimple(rawAmount, fromCur)}（除息派现）`,
+          isShareOrFlow: true,
+        });
+        return;
+      }
+
       if (event.type === ACCOUNT_CASH_FLOW) {
         const rawAmount = parseNumberSafe(event?.payload?.amount);
         if (!Number.isFinite(rawAmount) || Math.abs(rawAmount) < 1e-8) return;

@@ -3,9 +3,11 @@ import {
   collectAccountFundCodes,
   computeEditHoldingChangeBounds,
   mergeBackfillCoverageMeta,
+  planDeleteCashDividendEvent,
   planEditHoldingChangeEvent,
   planHistoricalBackfill,
   planInsertHoldingChangeEvent,
+  planUpsertCashDividendEvent,
 } from "./lib/history-edit.js";
 import { computePerformanceReport } from "./lib/performance.js";
 
@@ -241,6 +243,114 @@ const baseHolding = {
   const collected = collectAccountFundCodes(account, inserted.nextEvents);
   assert.deepEqual(collected.codes, ["510310"]);
   assert.equal(collected.needsFx, false);
+}
+
+// 4. Cash dividend (10-20 ex-div ¥3000) + 10-30 reinvest ¥3000 into Fund B -> netCashFlow=0, totalPnl=0, single-fund returns exact!
+{
+  const divEtf = {
+    id: "h-div",
+    name: "中证红利ETF",
+    code: "515080",
+    units: 100000,
+    assetClass: "stock",
+    groupName: "红利",
+    sortOrder: 1,
+  };
+  const fundB = {
+    id: "h-b",
+    name: "沪深300ETF",
+    code: "510310",
+    units: 3000,
+    assetClass: "stock",
+    groupName: "宽基",
+    sortOrder: 2,
+  };
+  const account = { id: accountId, holdings: [divEtf, fundB] };
+  const baseEvents = [
+    {
+      id: 100,
+      type: "FULL_SNAPSHOT",
+      accountId,
+      date: "2026-10-19",
+      timestamp: "2026-10-19T00:00:00.000Z",
+      payload: { holdings: [divEtf], settings: {} },
+    },
+    {
+      id: 101,
+      type: "HOLDINGS_CHANGE",
+      accountId,
+      date: "2026-10-30",
+      timestamp: "2026-10-30T07:00:00.000Z",
+      payload: { action: "ADD", holding: fundB },
+    },
+  ];
+  const histNav = [
+    { code: "515080", date: "2026-10-19", nav: 1.0, source: "HISTORICAL_EXCHANGE_CLOSE" },
+    { code: "515080", date: "2026-10-20", nav: 0.97, source: "HISTORICAL_EXCHANGE_CLOSE" }, // ex-div drop of ¥3,000!
+    { code: "515080", date: "2026-10-30", nav: 0.97, source: "HISTORICAL_EXCHANGE_CLOSE" },
+    { code: "510310", date: "2026-10-30", nav: 1.0, source: "HISTORICAL_EXCHANGE_CLOSE" },
+  ];
+
+  // Insert CASH_DIVIDEND on 2026-10-20 (even though 10-30 already has a later HOLDINGS_CHANGE!)
+  const added = planUpsertCashDividendEvent(baseEvents, account, {
+    date: "2026-10-20",
+    holdingId: "h-div",
+    amount: 3000,
+    currency: "CNY",
+    note: "10月分红",
+    todayDate: "2026-12-27",
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.mode, "add");
+  added.createdEvent.id = 102;
+
+  // Portfolio scope: 10-20 (-3000) + 10-30 (+3000) cancel to 0 netCashFlow, 0 PnL, 0% return!
+  const portPerf = computePerformanceReport({
+    accountId,
+    events: added.nextEvents,
+    historicalNav: histNav,
+    rangeStart: "2026-10-19",
+    rangeEnd: "2026-10-30",
+    scope: { type: "portfolio" },
+    displayCurrencyCode: "CNY",
+  });
+  assert.equal(portPerf.ok, true);
+  assert.equal(portPerf.summary.netCashFlow, 0);
+  assert.equal(portPerf.summary.totalPnl, 0);
+  assert.ok(Math.abs(portPerf.summary.totalReturn) < 1e-10);
+  assert.equal(portPerf.summary.cashDividendCount, 1);
+
+  // Single-holding scope (中证红利ETF): 97000 - 100000 - (-3000) = 0 PnL, 0% return!
+  const divPerf = computePerformanceReport({
+    accountId,
+    events: added.nextEvents,
+    historicalNav: histNav,
+    rangeStart: "2026-10-19",
+    rangeEnd: "2026-10-30",
+    scope: { type: "holding", holdingId: "h-div" },
+    displayCurrencyCode: "CNY",
+  });
+  assert.equal(divPerf.ok, true);
+  assert.equal(divPerf.summary.netCashFlow, -3000);
+  assert.equal(divPerf.summary.totalPnl, 0);
+  assert.ok(Math.abs(divPerf.summary.totalReturn) < 1e-10);
+
+  // Edit CASH_DIVIDEND amount & delete
+  const edited = planUpsertCashDividendEvent(added.nextEvents, account, {
+    eventId: 102,
+    date: "2026-10-20",
+    holdingId: "h-div",
+    amount: 3200,
+    currency: "CNY",
+    note: "修正分红金额",
+    todayDate: "2026-12-27",
+  });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.nextEvents.find((e) => e.id === 102).payload.amount, 3200);
+
+  const deleted = planDeleteCashDividendEvent(edited.nextEvents, accountId, 102);
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.nextEvents.some((e) => e.id === 102), false);
 }
 
 console.log("history-edit.test.mjs: all assertions passed");

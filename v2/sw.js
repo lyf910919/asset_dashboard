@@ -1,16 +1,16 @@
-const ASSET_VERSION = "20261226-etf-close";
+const ASSET_VERSION = "20261227-cash-dividend";
 const CACHE_NAME = `qdii-dashboard-v2-${ASSET_VERSION}`;
 const ASSET_LIST = [
   "./",
   "./index.html",
-  "./styles.css?v=20261221-backfill-history",
+  `./styles.css?v=${ASSET_VERSION}`,
   "./workspace.css?v=20261203-basis",
   `./app.js?v=${ASSET_VERSION}`,
   "./lib/storage.js?v=20261221-backfill-history",
-  `./lib/market.js?v=${ASSET_VERSION}`,
+  "./lib/market.js?v=20261226-etf-close",
   `./lib/batch-import.js?v=20261208-batch-import`,
-  "./lib/history-log.js?v=20261221-backfill-history",
-  "./lib/history-edit.js?v=20261221-backfill-history",
+  `./lib/history-log.js?v=${ASSET_VERSION}`,
+  `./lib/history-edit.js?v=${ASSET_VERSION}`,
   "./lib/gist.js?v=20261221-backfill-history",
   `./lib/performance.js?v=${ASSET_VERSION}`,
   "./icon.svg",
